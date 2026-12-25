@@ -1,0 +1,123 @@
+# PR が main と競合しているか調べ、AI が作った PR は PR - Conflict resolve (AI) に解消を頼み、ほかの PR はラベルで人間に知らせる。
+#
+# 目的
+#   main が進むと、PR が競合してマージできなくなる。人間が気づいて手元で解消するまで、軽い変更でも止まったままになる。
+#   競合を見つけるきっかけ（main への push など）には、claude-code-action が対応していないものがある。
+#   見つける処理と、Claude が解消する処理（ai-resolve-conflict.yml）を分け、イベント（repository_dispatch）だけでつなぐ。
+#   どちらかを変えても、イベントの名前と中身が同じなら、もう一方を直さずに済む。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/conflict.md）
+#
+#   きっかけ: main への push、PR の CI（ci.yml）の開始、または PR の番号を指定した手動の実行
+#     │
+#   [scan]     競合している PR を探し、解消させる PR を選ぶ。権限は PR と Issue への書き込み（ラベルとコメント）
+#     1. リポジトリ（main）を取得する
+#     2. 競合していない PR からラベルを外し、AI に任せない PR にはラベルを付けて知らせる … scripts/pr-conflict-scan/scan-conflicts.sh
+#     │ 解消させる PR の一覧（PR の番号、版、ブランチと、取り込む main の版）
+#   [request]  PR ごとに、イベント ai-resolve-conflict を送る。権限はイベントの送信（contents への書き込み）だけ
+#     1. 解消を頼むイベントを送る
+#
+# 前提
+#   - 解消を頼むのは、kakehashi-ai[bot] が作り、Claude に変えさせないファイル（.github/workflows/ など）を変えず、今の版の CI を持ち主か kakehashi-ai[bot] が始めた PR だけ。
+#     Dependabot の PR は、Dependabot が自分で解消する
+#   - 解消できなかった PR は、ラベルが外れるまで自動ではやり直さない。やり直すときは、PR の番号を指定して手動で実行する
+#   - イベントの名前（ai-resolve-conflict）と中身（pr、sha、branch、main）は、ai-resolve-conflict.yml と同じにする
+#     （食い違いは test-pr-conflict-scan.sh が見つける）
+#   - ラベル「PR_競合あり」（LABEL）は、.github/labels.yml に書く（sync-labels.yml が GitHub に作る）。ai-resolve-conflict.yml と同じ値にする
+#   - 名前（PR - Conflict scan）を変えるときは、pr-ready.yml の workflow_run の一覧も直す
+
+name: PR - Conflict scan
+
+on:
+  push:
+    branches: [main]
+  # PR への push で競合が生まれたとき、競合が解消したときのため。workflow_run は main の版で動く
+  workflow_run:
+    # この実行の終了で、pr-ready.yml が、push された PR の古いラベルを外す。きっかけを変えるときは pr-ready.yml も直す
+    workflows: [CI]
+    types: [requested]
+  # 解消できなかった PR を、やり直すとき
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "対象の PR の番号"
+        required: true
+        type: number
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+env:
+  # 競合を AI が解消しないとき、解消できなかったときに、PR に付けるラベル
+  LABEL: PR_競合あり
+
+# ラベルの付け外しと、解消を頼むことが重ならないように、1つずつ順番に動かす。
+# main への push ではすべての PR を調べるので、PR ごとには分けない
+concurrency:
+  group: pr-conflict-scan
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  scan:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    # GitHub が競合を計算し終えるのを待つことがある
+    timeout-minutes: 10
+    permissions:
+      # 今の版の CI を始めた人を読む
+      actions: read
+      contents: read
+      # ラベルの付け外しと、コメント
+      issues: write
+      pull-requests: write
+    outputs:
+      resolve: ${{ steps.scan.outputs.resolve }}
+    steps:
+      # workflow_run でも、取り出すのは main の版
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: 競合している PR を探し、解消させる PR を選ぶ
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGEABLE_TRIES: 6
+          MERGEABLE_WAIT: 10
+        run: bash .github/scripts/pr-conflict-scan/scan-conflicts.sh
+
+  # イベントの送信には contents への書き込みが要る。scan のトークンに持たせないよう、ジョブを分ける。
+  # 標準のトークンで送った repository_dispatch は、例外としてワークフローを起動する
+  request:
+    needs: scan
+    if: needs.scan.outputs.resolve != '[]' && needs.scan.outputs.resolve != ''
+    strategy:
+      # 1つの PR で失敗しても、ほかの PR は頼む
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scan.outputs.resolve) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: 解消を頼むイベントを送る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ITEM: ${{ toJSON(matrix) }}
+        run: |
+          jq '{event_type: "ai-resolve-conflict", client_payload: {pr, sha, branch, main}}' <<< "$ITEM" \
+            | gh api "repos/${GH_REPO}/dispatches" --input -
+          echo "#$(jq -r .pr <<< "$ITEM"): 解消を頼みました"

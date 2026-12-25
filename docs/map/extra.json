@@ -1,0 +1,159 @@
+{
+  "nodes": [
+    { "id": "owner", "region": "github", "group": "人間", "label": "人間（ユーザ）", "summary": "作業を依頼し、できた PR を確認して、承認とマージをする。実装中の作業には関わらない。" },
+    { "id": "main-rule", "region": "github", "group": "保護と検査", "label": "main の保護", "summary": "main への直接の push を禁止し、検査の成功と承認がそろうまでマージできないようにする GitHub の設定（ruleset）。承認だけは、マージ専用の App が影響の小さい PR で飛ばせる。", "doc": "docs/notes/github-actions.md" },
+    { "id": "codeql", "region": "github", "group": "保護と検査", "label": "CodeQL", "summary": "コードの脆弱性を GitHub が自動で調べ、Security タブに知らせる。", "doc": "docs/notes/security-settings.md" },
+    { "id": "claude-actions", "region": "claude", "group": "実行場所", "label": "Actions の Claude", "summary": "GitHub Actions の中で動く Claude。担当はファイルの変更と指摘の作成まで。commit、push、投稿は、後続のジョブのスクリプトが行う。" },
+    { "id": "claude-local", "region": "claude", "group": "実行場所", "label": "手元の Claude", "summary": "人間と会話しながら動く Claude Code。Claude への制限を決めるファイル（.github/workflows/ など）の変更は、こちらで行う。" }
+  ],
+  "events": {
+    "issues": "Issue の登録とラベル",
+    "issue_comment": "会話欄のコメント",
+    "pull_request": "PR の作成と push",
+    "pull_request_review": "レビューの送信",
+    "push": "main への push",
+    "schedule": "決まった時刻",
+    "workflow_dispatch": "手動の実行"
+  },
+  "environments": {
+    "ai-implement": "Claude を動かすジョブだけが使える鍵の置き場所。main のワークフローからだけ読める。",
+    "ai-publish": "push、PR の作成、返信をするジョブだけが使える鍵の置き場所。",
+    "ai-review": "PR に指摘を書くジョブだけが使える鍵の置き場所。",
+    "langfuse": "評価の数字を Langfuse に送るジョブだけが使える鍵の置き場所。",
+    "auto-merge": "影響の小さい PR をマージするジョブだけが使える鍵の置き場所。",
+    "github-pages": "この地図を GitHub Pages に公開するジョブが使う場所。鍵は入っていない。"
+  },
+  "variables": {
+    "AUTO_MERGE": "on なら、影響の小さい PR を自動でマージする。消すと止まる。",
+    "KAKEHASHI_MERGER_CLIENT_ID": "マージ専用の App の ID。Environment「auto-merge」に登録する。",
+    "CLAUDE_MAX_PARALLEL": "同時に動く Claude の数の上限。未設定なら1。",
+    "LANGFUSE_PROJECT_ID": "評価の数字を送る先の、Langfuse のプロジェクトの ID。Environment「langfuse」に登録する。",
+    "TRANSCRIPT_CERTIFICATE": "Claude とのやり取りの文章を暗号化する証明書。開ける鍵は Environment「langfuse」にある。未設定なら、文章を残さない。"
+  },
+  "apps": {
+    "KAKEHASHI_AI_PRIVATE_KEY": { "id": "app-kakehashi-ai", "label": "kakehashi-ai", "summary": "commit、push、PR の作成、返信をするときの bot の名前（GitHub App）。" },
+    "KAKEHASHI_REVIEWER_PRIVATE_KEY": { "id": "app-kakehashi-reviewer", "label": "kakehashi-reviewer", "summary": "AI レビューの指摘を書くときの bot の名前（GitHub App）。承認はしない。" },
+    "KAKEHASHI_MERGER_PRIVATE_KEY": { "id": "app-kakehashi-merger", "label": "kakehashi-merger", "summary": "影響の小さい PR をマージするときの bot の名前（GitHub App）。人間の承認だけを飛ばせる。" }
+  },
+  "architecture": {
+    "style": "",
+    "pattern": "",
+    "doc": "",
+    "layers": []
+  },
+  "summaries": {
+    ".claude/settings.json": "Claude Code の共通設定。許可する操作、commit の作成者の名前、投稿の前に動く hook を決める。",
+    ".devcontainer/Dockerfile": "開発用コンテナの元になるイメージ。",
+    ".devcontainer/devcontainer.json": "VS Code が開発用コンテナを作るときの設定。",
+    ".github/ISSUE_TEMPLATE/ai-task.yml": "AI に作業を依頼するときの Issue のフォーム。目的、作るもの、完了の条件、やらないことを書く。",
+    ".github/followup-issue.md": "自動実装の Claude が、判断できなかったことを確認用の Issue にするときの形式。",
+    ".github/pull_request_template.md": "PR の本文のひな形。",
+    "app/app.vue": "すべてのページの外側。",
+    "app/pages/index.vue": "トップページ。",
+    "test/nuxt/index.test.ts": "トップページに、アプリの名前が見出しで出ることを確かめる。",
+    "nuxt.config.ts": "Nuxt の設定。使う拡張機能と、ページの題名など。",
+    "eslint.config.mjs": "書き方の検査（ESLint）の設定。",
+    "vitest.config.ts": "テスト（Vitest）の設定。",
+    "package.json": "使うライブラリと、開発のコマンド。mise run build で、書き方と型の検査、テスト、ビルドをまとめて行う。"
+  },
+  "edges": [
+    { "from": "owner", "to": "event:issues", "label": "依頼" },
+    { "from": "owner", "to": "event:issue_comment", "label": "依頼、回答" },
+    { "from": "owner", "to": "event:pull_request_review", "label": "指摘、承認" },
+    { "from": "owner", "to": "event:push", "label": "マージ" },
+    { "from": "owner", "to": "claude-local", "label": "会話で依頼" },
+    { "from": "claude-local", "to": "CLAUDE.md", "label": "読み込む" },
+    { "from": "claude-local", "to": ".claude/settings.json", "label": "読み込む" },
+    { "from": "claude-local", "to": ".claude/scripts/gh-ai.sh", "label": "push と投稿" },
+    { "from": "claude-local", "to": ".claude/skills/adr/SKILL.md", "label": "使う" },
+    { "from": "claude-local", "to": ".claude/skills/tech-writing/SKILL.md", "label": "使う" },
+    { "from": "claude-actions", "to": "CLAUDE.md", "label": "読み込む" },
+    { "from": "claude-actions", "to": ".claude/settings.json", "label": "読み込む" },
+    { "from": ".claude/scripts/gh-ai.sh", "to": "app-kakehashi-ai", "label": "この bot で操作" },
+    { "from": ".github/actions/setup-toolchain/action.yml", "to": "mise.toml", "label": "開発ツールの版を読む" },
+    { "from": ".devcontainer/post-create.sh", "to": "mise.toml", "label": "開発ツールの版を読む" },
+    { "from": ".devcontainer/post-create.sh", "to": ".githooks/pre-push", "label": "有効にする" },
+    { "from": ".devcontainer/post-create.sh", "to": ".githooks/commit-msg", "label": "有効にする" },
+    { "from": ".github/dependabot.yml", "to": "package.json", "label": "更新の PR" },
+    { "from": "codeql", "to": "app/app.vue", "label": "調べる" },
+    { "from": "codeql", "to": ".github/workflows/codeql-issues.yml", "label": "アラート" }
+  ],
+  "routes": [
+    {
+      "title": "Issue から PR ができるまで",
+      "steps": [
+        { "at": "owner", "text": "Issue を登録する。" },
+        { "at": ".github/workflows/label-new-issue.yml", "text": "「Issue_作成中」ラベルを付ける。" },
+        { "at": "owner", "text": "内容を書き終えたら、「Issue_Workflows実行依頼」ラベルを付ける。" },
+        { "at": ".github/workflows/ai-implement.yml", "text": "自動実装が始まる。毎日の改善で作った Issue は、ここから始まる。" },
+        { "at": ".github/scripts/ai-implement/confirm-start.sh", "text": "ラベルの付け間違いでないかを確認する。" },
+        { "at": "claude-actions", "text": "Claude が、コードとテストを書く。" },
+        { "at": ".claude/agents/goldfish-review.md", "text": "実装の経緯を知らない別の Claude が、変更をレビューする。" },
+        { "at": ".github/scripts/ai-implement/create-pr.sh", "text": "変更を検査し、kakehashi-ai の名前で PR を作る。" },
+        { "at": ".github/scripts/ai-implement/create-followup-issues.sh", "text": "Claude が判断できなかったことがあれば、確認用の Issue を作る。" }
+      ]
+    },
+    {
+      "title": "PR ができてからマージまで",
+      "steps": [
+        { "at": "event:pull_request", "text": "PR ができるか、push される。" },
+        { "at": ".github/workflows/ci.yml", "text": "書き方、スクリプト、文書を検査し、アプリのビルドとテストを動かす。失敗すると、AI が作った PR では、自動修正が直すか、「PR_AI対応不可」ラベルで知らせる。" },
+        { "at": ".github/workflows/human-tasks.yml", "branch": true, "text": "PR の本文の「マージ前に人間がすること」が終わっているかを調べる。残っていると、マージできない。" },
+        { "at": ".github/workflows/toolchain-check.yml", "branch": true, "text": "開発環境の定義を変える PR だけ、GitHub Actions と開発用コンテナの両方で動くかを調べる。" },
+        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "text": "CI が成功すると、Claude がレビューする（1つの PR で2回まで）。自動実装が作った直後の PR は、原則として省く。" },
+        { "at": ".github/workflows/pr-ready.yml", "text": "指摘への対応が終わると、「PR_確認待ち」ラベルと、確認が要るかどうかの判定のラベルを付ける。" },
+        { "at": ".github/scripts/pr-impact/merge-small-prs.sh", "text": "影響の小さい PR なら、人間の承認なしでマージして終わる。自動でマージした PR が取り消されていれば、マージしない。" },
+        { "at": "owner", "text": "差分を確認し、承認する。直してほしいことがあれば、指摘を書く。" },
+        { "at": "main-rule", "text": "検査の成功と承認がそろうと、人間がマージできる。" }
+      ]
+    },
+    {
+      "title": "レビューの指摘を直すまで",
+      "steps": [
+        { "at": "owner", "text": "PR の行にコメントを書き、レビューを送信する。" },
+        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "parallel": true, "text": "AI レビューで、PR に指摘を書く。" },
+        { "at": ".github/workflows/review-submitted.yml", "text": "送信されたことを、自動修正に知らせる。" },
+        { "at": ".github/workflows/ai-fix.yml", "text": "自動修正が始まる。PR の会話欄に人間がコメントしたときと、CI が失敗したときは、ここから始まる。" },
+        { "at": ".github/scripts/ai-fix/select-findings.sh", "text": "返信していない指摘を集め、Claude に任せてよい PR かを確認する。任せない PR には、理由を書く。" },
+        { "at": "claude-actions", "text": "Claude が直し、返信の文を書く。別の Claude が、変更を1回確認する。" },
+        { "at": ".github/scripts/ai-fix/apply-fix.sh", "text": "push して、1件ずつ返信する。push すると、CI からやり直す。" }
+      ]
+    },
+    {
+      "title": "main と競合したとき",
+      "steps": [
+        { "at": "event:push", "text": "ほかの PR がマージされ、main が進む。" },
+        { "at": ".github/workflows/pr-conflict-scan.yml", "text": "開いている PR の競合を探す。PR に push したときにも探す。" },
+        { "at": ".github/scripts/pr-conflict-scan/scan-conflicts.sh", "text": "AI に任せる PR を選ぶ。任せない PR には「PR_競合あり」を付ける。" },
+        { "at": ".github/workflows/ai-resolve-conflict.yml", "text": "選ばれた PR で、競合の解消を始める。" },
+        { "at": "claude-actions", "text": "Claude が、両方の変更を残すように直す。" },
+        { "at": ".github/scripts/ai-resolve-conflict/apply-merge.sh", "text": "main を取り込むコミットを push する。解消できなければ「PR_競合あり」を付ける。" }
+      ]
+    },
+    {
+      "title": "マージした後",
+      "steps": [
+        { "at": "owner", "text": "PR をマージする。" },
+        { "at": "event:push", "text": "main が進み、次のワークフローが同時に動く。" },
+        { "at": ".github/workflows/record-metrics.yml", "text": "PR の指摘の数、使用量、Claude とのやり取りを、Langfuse に送る。" },
+        { "at": ".github/workflows/pr-conflict-scan.yml", "branch": true, "text": "ほかの開いている PR が、main と競合していないかを調べる。続きは「main と競合したとき」。" },
+        { "at": ".github/workflows/project-map.yml", "branch": true, "text": "この地図を作り直して公開する。" },
+        { "at": "codeql", "branch": true, "text": "コードの脆弱性を調べる。" },
+        { "at": ".github/workflows/dependency-cache.yml", "branch": true, "text": "今のライブラリのキャッシュがなければ、保存する。" },
+        { "at": ".github/workflows/sync-labels.yml", "branch": true, "text": "ラベルの一覧を変えたときだけ、GitHub のラベルに反映する。" }
+      ]
+    },
+    {
+      "title": "毎日の自動処理",
+      "steps": [
+        { "at": "event:schedule", "text": "決まった時刻（日本時間）に、次のワークフローが動く。" },
+        { "at": ".github/workflows/daily-improve.yml", "text": "6時: Claude が、文書かテストの直すところを1つ選び、Issue を作る。" },
+        { "at": ".github/workflows/dependency-cache.yml", "branch": true, "text": "5時30分: ライブラリのキャッシュがなければ、保存し直す。" },
+        { "at": ".github/workflows/report-failures.yml", "branch": true, "text": "9時: main で失敗したワークフローがあれば、Issue を作る。" },
+        { "at": ".github/workflows/codeql-issues.yml", "branch": true, "text": "9時30分: 見つかった脆弱性の Issue を作る。直っていれば、Issue を閉じる。" },
+        { "at": ".github/workflows/record-metrics.yml", "branch": true, "text": "10時: マージのときに記録できなかった PR を、Langfuse に送る。" },
+        { "at": ".github/workflows/ai-implement.yml", "text": "自動実装が始まる。続きは「Issue から PR ができるまで」。" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+# 開発環境の定義を変えると、GitHub Actions と devcontainer の両方で動くかを確かめる。
+#
+# 目的
+#   開発環境の定義を誤って変えると、次にコンテナを作り直すまで壊れていることに気づけない。
+#   壊れた定義が main に入る前に、PR で見つける。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: mise.toml、.devcontainer/ などを変える PR の作成と、その PR への push。または手動の実行
+#     │
+#   次の2つは同時に動く。権限はどちらも読み取りだけ
+#
+#   [actions-toolchain]   GitHub Actions で、mise.toml と同じ版のツールが入るか確かめる
+#     1. リポジトリを取得する
+#     2. 開発ツールを入れて、版を表示する       … actions/setup-toolchain/action.yml
+#
+#   [devcontainer-build]  devcontainer のイメージをビルドできるか確かめる
+#     1. リポジトリを取得する
+#     2. devcontainer をビルドして、ツールを確認する
+#
+# 前提
+#   - 手元の環境が壊れた状態で main に入るのを防ぐためのもの。アプリのコードは調べない
+
+name: PR - Toolchain check
+
+on:
+  pull_request:
+    paths:
+      - mise.toml
+      - .devcontainer/**
+      - .github/actions/setup-toolchain/**
+      - .github/workflows/toolchain-check.yml
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+jobs:
+  actions-toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+
+      - name: 開発ツールを入れて、版を表示する
+        uses: ./.github/actions/setup-toolchain
+
+  devcontainer-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+
+      - name: devcontainer をビルドして、ツールを確認する
+        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
+        with:
+          push: never
+          runCmd: |
+            ~/.local/bin/mise trust && ~/.local/bin/mise run versions

@@ -1,0 +1,75 @@
+# main に変更が入るたびに、構成の地図（docs/map/）を作り直し、GitHub Pages に公開する。
+#
+# 目的
+#   GitHub の設定、CI、ワークフロー、Claude Code、アプリの関係を、初めて見る人が一目で分かるようにする。
+#   人間が図を直す形にすると古くなるので、マージするだけで、いつも最新の地図になるようにする。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: main への push。または手動の実行（GitHub の画面で main の保護を変えたとき）
+#     │
+#   [build]   地図を作る。Claude は動かさない。権限は読み取りだけ
+#     1. リポジトリを取得する
+#     2. ファイルの中身から地図を作る … scripts/project-map/build-map.sh
+#     3. deploy ジョブに渡す
+#     │ 地図の HTML だけを渡す
+#   [deploy]  GitHub Pages に公開する。権限は Pages への書き込み
+#     1. 公開する
+#
+# 前提
+#   - Settings > Pages の「Source」を「GitHub Actions」にしておく
+#   - 地図は誰でも見られる。載せるのは、公開のリポジトリから読めるものだけにする
+
+name: Main - Project map
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 続けてマージされたときは、最新の main だけを公開できればよい。公開の途中では止めない
+concurrency:
+  group: project-map
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: ファイルの中身から地図を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/project-map/build-map.sh "$RUNNER_TEMP/map"
+
+      - name: deploy ジョブに渡す
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/map
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      # Pages が、このワークフローから届いたことを確かめるために使う
+      id-token: write
+    steps:
+      - name: GitHub Pages に公開する
+        id: deploy
+        uses: actions/deploy-pages@v5

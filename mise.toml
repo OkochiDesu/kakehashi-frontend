@@ -1,0 +1,17 @@
+# 開発ツールのバージョンをここで1か所に定義する。
+# 手元の devcontainer（.devcontainer/post-create.sh）と GitHub Actions（.github/actions/setup-toolchain）の両方がこのファイルを読む。
+# バージョンを変えたら、devcontainer の中で `mise install` を実行して動作を確かめてからコミットする。
+
+[tools]
+node = "26"   # 最新の LTS（理由は docs/adr/infra-0029-nuxt-versions.md）
+pnpm = "12"
+
+# CI、自動化の Claude、手元のどれも、次の名前で呼ぶ。アプリの言語やビルドの道具を変えるときは、run の中身だけを変える。
+
+[tasks.build]
+description = "書き方と型の検査、テスト、ビルドをすべて行う"
+run = ["pnpm install --frozen-lockfile", "pnpm lint", "pnpm typecheck", "pnpm test", "pnpm build"]
+
+[tasks.versions]
+description = "開発ツールが動くことを確かめ、版を表示する"
+run = ["node --version", "pnpm --version"]

@@ -1,0 +1,74 @@
+# GitHub のラベルを、.github/labels.yml の一覧に合わせる。
+#
+# 目的
+#   ラベルの名前はワークフローとスクリプトが使うので、GitHub の画面で作ったり名前を変えたりすると、コードとずれる。
+#   kakehashi-backend#47 では、名前を変えた PR をマージした後に、GitHub のラベルを手で変える必要があり、変えるまでの間は自動実装が失敗した。
+#   ラベルの一覧をファイルにし、main に入ったら GitHub のラベルを合わせて、コードとラベルが同時に変わるようにする。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: .github/labels.yml かこのファイルを変える PR と、その main への push。または手動の実行
+#     │
+#   [dry-run]  PR のとき。変える内容をログに出すだけで、ラベルは変えない。権限は読み取りだけ
+#     1. 一覧と今のラベルを比べ、作る、直す、名前を変える、消すラベルを表示する
+#
+#   [sync]     main への push と、main での手動の実行のとき（dry-run とは、どちらか一方だけが動く）。権限はラベルの書き込み
+#     1. 一覧にないラベルを消し、ほかを一覧のとおりに作る、直す、名前を変える
+#
+# 前提
+#   - crazy-max/ghaction-github-labeler は、使ってよい Action の一覧（Settings > Actions > General）にコミット ID 付きで登録する
+#   - 一覧は、Action が GitHub の API で、このワークフローの版から読む。リポジトリの取得はいらない
+#   - コードの中のラベルの名前が一覧にあるかは、scripts/sync-labels/tests/test-sync-labels.sh が CI で調べる
+
+name: Main - Sync labels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/labels.yml
+      - .github/workflows/sync-labels.yml
+  pull_request:
+    paths:
+      - .github/labels.yml
+      - .github/workflows/sync-labels.yml
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 合わせる途中で次の同期が始まると、結果が混ざるので、順番に動かす
+concurrency:
+  group: sync-labels-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: 変える内容を表示する（ラベルは変えない）
+        uses: crazy-max/ghaction-github-labeler@092cfbf23c7572d3b5d55be3d667ede3df412e52 # v7.0.0
+        with:
+          files: .github/labels.yml
+          dry-run: true
+
+  sync:
+    # 手動の実行で、ほかのブランチの古い一覧を使うと、main の一覧にあるラベルを消してしまう。
+    # 消したラベルは、付いていた Issue と PR からも外れ、作り直しても戻らないので、main のときだけ動かす
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # ラベルの作成、変更、削除に使う
+      issues: write
+    steps:
+      - name: GitHub のラベルを一覧に合わせる
+        uses: crazy-max/ghaction-github-labeler@092cfbf23c7572d3b5d55be3d667ede3df412e52 # v7.0.0
+        with:
+          files: .github/labels.yml

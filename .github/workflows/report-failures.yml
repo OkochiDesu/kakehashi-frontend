@@ -1,0 +1,50 @@
+# main で動いたワークフローの失敗を毎日調べ、失敗があれば Issue を作る。
+#
+# 目的
+#   main で動くワークフローは、失敗しても PR に知らせが出ないことがあり、Actions の画面を見なければ気づけない。
+#   kakehashi-backend#38 の後の自動修正は、使ってよい Action の一覧への登録漏れで、ジョブが1つも動かずに止まっていた。
+#   毎日調べて Issue にし、リポジトリの持ち主に通知が届くようにする。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: 毎日 9時（日本時間）。または手動の実行
+#     │
+#   [report]  失敗を調べ、Issue を作る。Claude は動かさない。権限は、実行の読み取りと Issue の書き込み
+#     1. リポジトリを取得する
+#     2. 直近26時間に main で終わった実行のうち、失敗したものを集め、ワークフローごとに Issue を作る … scripts/report-failures/report-failures.sh
+#
+# 前提
+#   - 最後の失敗の後に、同じワークフローが main で成功していれば、直ったとみなして Issue を作らない
+#   - 同じワークフローの失敗は、Issue を閉じるまで1つにまとめる
+#   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
+
+name: Daily - Report failures
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: main で失敗したワークフローを調べ、Issue を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/report-failures/report-failures.sh

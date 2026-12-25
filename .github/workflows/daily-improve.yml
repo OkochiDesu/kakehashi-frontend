@@ -1,0 +1,195 @@
+# 毎日1回、Claude がリポジトリを見直し、直すところを1つ選んで Issue を作り、自動実装を始める。
+#
+# 目的
+#   文書と実際のずれや、足りないテストは、誰かが気づくまで残る。人間が探さなくても、毎日少しずつ直るようにする。
+#   人間は、できた PR だけを確認する。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/daily-improve.md）
+#
+#   きっかけ: 毎日 6時（日本時間）。または手動の実行
+#     │
+#   [select]   始めてよいか確かめる。前の改善の Issue が開いていれば、今日は何もしない … scripts/daily-improve/select-day.sh
+#     │        Claude を動かす列を決める … scripts/claude-concurrency/choose-concurrency-group.sh
+#     │
+#   [propose]  Claude が直すところを1つ選ぶ。ファイルを読むだけで、書き込みはできない
+#     │
+#   [create]   範囲を確かめて Issue を作り、ai-implement.yml を始める。Claude は動かさない … scripts/daily-improve/create-issue.sh
+#
+# 前提
+#   - 頼んでよいのは、文書の追加と変更、テストの追加だけ（docs/workflows/pr-impact.md と同じ範囲。docs/TODO.md は除く）
+#   - 人間のラベルなしで自動実装が始まるのは、このワークフローが作った Issue だけ（docs/adr/infra-0025-daily-improve.md）
+#   - 止めるときは、Actions の画面でこのワークフローを無効にする
+#   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
+
+name: Daily - Improve
+
+on:
+  schedule:
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 同時に動くと、開いている Issue がないと両方が判断し、2件作ってしまう
+concurrency:
+  group: daily-improve
+  cancel-in-progress: false
+
+env:
+  LABEL: Issue_毎日の改善
+
+jobs:
+  select:
+    if: github.event_name == 'schedule' || github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      go: ${{ steps.day.outputs.go }}
+      history: ${{ steps.day.outputs.history }}
+      lane: ${{ steps.lane.outputs.lane }}
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 前の改善が終わっているか確かめる
+        id: day
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/daily-improve/select-day.sh
+
+      - name: Claude を動かす列を決める
+        id: lane
+        env:
+          CLAUDE_MAX_PARALLEL: ${{ vars.CLAUDE_MAX_PARALLEL }}
+        run: |
+          lane=$(bash .github/scripts/claude-concurrency/choose-concurrency-group.sh "$GITHUB_RUN_NUMBER")
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: select
+    if: needs.select.outputs.go == 'true'
+    environment: ai-implement
+    concurrency:
+      group: ${{ needs.select.outputs.lane }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      proposal: ${{ steps.result.outputs.proposal }}
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Claude が直すところを1つ選ぶ
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          # 結果が出る前に終わらないようにする（理由は ai-implement.yml の同じ設定）
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            このリポジトリを見直し、今日直すところを1つだけ選んでください。ファイルは読むだけで、書き換えられません。選んだ内容は GitHub の Issue になり、あなたの経緯を知らない別の Claude が実装します。
+
+            ## 選んでよいもの
+            次のどちらかで、直さないと誰かが困るものだけです。
+            - 文書: 設定やコードの実際の動きと食い違う説明。手順どおりに進めると失敗する所。必要なのに書かれていない手順。長すぎて探しにくい文書を、2つに分けること
+            - テスト: アプリに今ある動作のうち、壊れても今のテストでは気づけないもの
+
+            変えてよいファイルは次だけです。ほかのファイルも変えないと直らないものは、選びません。
+            - 追加と変更: docs/ の下の .md、README.md、SECURITY.md。ただし docs/rules/、docs/adr/、docs/TODO.md は変えない
+            - 追加だけ: アプリのテスト。場所と拡張子は .github/scripts/pr-impact/files-to-review.jq の先頭の app_test にある。今あるテストのファイルは変えない
+            - ファイルを消すことと、名前を変えることはできない
+
+            ## 選び方
+            - リポジトリ全体は読まない。最初に docs/README.md と README.md で全体をつかみ、確かめる文書か機能を3つまでに絞ってから、元になる設定やコードを読む
+            - 文書の説明は、元になる設定やコードを開いて、1つずつ照らし合わせて確かめる。推測で「違う」と決めない
+            - 人間が5分で確認できる大きさにする。大きいものは、その一部だけを選ぶ
+            - 言い回しの好み、「念のため」の追記、同じ内容のくり返しは選ばない
+            - docs/TODO.md に書かれた予定や、人間が決めることは選ばない
+            - 下の「前に出した改善」と同じものは選ばない。「見送り」は、人間がしないと決めたもの
+            - 当てはまるものがなければ、無理に選ばず、found を false にする
+
+            ## 前に出した改善
+            ${{ needs.select.outputs.history }}
+
+            ## 返す形
+            Issue は人間も読みます。書く前に .claude/skills/tech-writing/SKILL.md を読み、「必ず守ること」に従ってください。
+            - found: 選んだら true
+            - reason: 選んだ理由か、選ばなかった理由。1〜2文
+            - title: 何がどう変わるか。40字程度の1文
+            - goal: 今どうなっていて、誰がどう困るか。根拠にしたファイルと行も書く
+            - changes: 変えるファイルごとに、path（リポジトリの一番上からのパス）、status（新しく作るなら added、変えるなら modified）、what（何を書くか）
+            - acceptance: 完了したと確かめられる条件。1つずつ
+            found が false のときは、title と goal を空、changes と acceptance を空の一覧にします。
+          # 最初の実行では、61回目で答えが出て、上限の60回を超えたので失敗した。余裕を持たせる
+          claude_args: |
+            --model claude-opus-5-6
+            --effort high
+            --max-turns 120
+            --tools "Read,Grep,Glob"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Read(//proc/**)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["found","reason","title","goal","changes","acceptance"],"properties":{"found":{"type":"boolean"},"reason":{"type":"string"},"title":{"type":"string"},"goal":{"type":"string"},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","status","what"],"properties":{"path":{"type":"string"},"status":{"enum":["added","modified"]},"what":{"type":"string"}}}},"acceptance":{"type":"array","items":{"type":"string"}}}}'
+
+      # Issue は公開されるので、渡す前に調べる
+      - name: 結果にトークンが含まれていないか調べ、create ジョブに渡す
+        id: result
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          if [ -z "$RESULT" ] || [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::error::Claude の答えかトークンが空のため、中止しました"
+            exit 1
+          fi
+          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+            encoded=$(printf '%s' "$token" | base64 -w0)
+            case "$RESULT" in
+              *"$token"* | *"$encoded"*)
+                echo "::error::Claude の答えにトークンが含まれているため、中止しました。トークンを無効にして作り直してください"
+                exit 1
+                ;;
+            esac
+          done
+          echo "proposal=$(jq -c . <<< "$RESULT")" >> "$GITHUB_OUTPUT"
+          jq -r 'map(select(.type == "result")) | last | "API の料金に換算した使用量（実際の請求ではない）: $\(.total_cost_usd | tonumber)"' "$EXECUTION_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+  create:
+    needs: propose
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # 自動実装（ai-implement.yml）を始める
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 範囲を確かめて Issue を作り、自動実装を始める
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROPOSAL: ${{ needs.propose.outputs.proposal }}
+        run: bash .github/scripts/daily-improve/create-issue.sh

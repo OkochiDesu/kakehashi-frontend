@@ -1,0 +1,47 @@
+{
+  "name": "kakehashi-frontend (Nuxt)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "features": {
+    // gh コマンド（Issue や PR の操作）
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  // コンテナ名を固定する（指定しないと Docker がランダムな名前を付ける）
+  "runArgs": ["--name", "kakehashi-frontend_devcontainer"],
+  "remoteUser": "vscode",
+  "containerEnv": {
+    // æå­ã³ã¼ãã UTF-8 ã«ãããGitHub Actions ã® ubuntu-latest ã¨åãã«ãã¦ãæ¥æ¬èªãå«ããã¡ã¤ã«ã®æ±ãããããã
+    "LANG": "C.UTF-8"
+  },
+  "remoteEnv": {
+    // mise で入れたツール（node、pnpm）を、VS Code の拡張機能からも見えるようにする
+    "PATH": "/home/vscode/.local/share/mise/shims:/home/vscode/.local/bin:${containerEnv:PATH}"
+  },
+  "mounts": [
+    // Claude Code のログイン状態と設定を、コンテナを作り直しても残す
+    "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+    // gh コマンドのログイン状態を、コンテナを作り直しても残す
+    "source=gh-config-${devcontainerId},target=/home/vscode/.config/gh,type=volume",
+    // mise がダウンロードしたツールを残し、作り直しを速くする
+    "source=mise-data-${devcontainerId},target=/home/vscode/.local/share/mise,type=volume",
+    // pnpm がダウンロードしたライブラリを、コンテナ内の速い領域に置き、作り直しても残す
+    "source=pnpm-store-${devcontainerId},target=/home/vscode/.local/share/pnpm,type=volume"
+  ],
+  // 開発用のサーバー（pnpm dev）を、手元のブラウザで見られるようにする
+  "forwardPorts": [3000],
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "Vue.volar",
+        "dbaeumer.vscode-eslint",
+        "github.vscode-github-actions",
+        "GitHub.vscode-pull-request-github",
+        "redhat.vscode-yaml",
+        "EditorConfig.EditorConfig"
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+# 人間が Issue を登録すると、最初の状態「Issue_作成中」にする。
+#
+# 目的
+#   状態のない Issue があると、書きかけなのか、確認を待っているのかが一覧で分からない。
+#   登録した時点で必ず状態を付ける。ラベルの付け忘れもなくなる。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: 人間による Issue の登録
+#     │
+#   [label]  ラベルを付ける。権限は、コードの読み取りと Issue の書き込み
+#     1. リポジトリを取得する
+#     2. 状態のラベルがなければ「Issue_作成中」を付ける … scripts/ai-implement/set-status.sh
+#
+# 前提
+#   - 「Issue_作成中」は、人間が Issue の内容を書いている途中という意味
+#   - AI が登録する Issue は対象外。内容を書き終えているので、登録するときに「Issue_確認待ち」を付ける
+#   - 実装は始まらない。始めるのは「Issue_Workflows実行依頼」ラベル（ai-implement.yml）
+
+name: Issue - Label new
+
+on:
+  issues:
+    types: [opened]
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 同じ Issue の ai-implement.yml とは、同時に動かさない（状態のラベルが二重に付くのを防ぐ）
+concurrency:
+  group: issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  label:
+    if: github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 状態のラベルがなければ「Issue_作成中」を付ける
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: bash .github/scripts/ai-implement/set-status.sh --if-none "Issue_作成中"

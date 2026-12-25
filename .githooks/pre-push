@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# main への直接 push を止める。
+#
+# 目的
+#   main に直接 push すると、PR での確認を通らずに変更が入る。
+#   うっかり push する前に、手元で気づけるようにする。
+#
+# 全体の流れ
+#
+#   きっかけ: git push のとき（git が、push 先の一覧を標準入力に渡す）
+#     1. push 先に main があるか調べる
+#   結果: 終了コード 0 で push を続け、1 で止める
+#
+# 前提
+#   - 変更はブランチに push し、PR で確認してからマージする
+#   - GitHub の「main の保護」でも止まる。ここでは、push する前に手元で気づけるようにする
+#   - .devcontainer/post-create.sh が core.hooksPath を設定して有効にする
+
+while read -r _ _ remote_ref _; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "main への直接 push はできません。ブランチに push して PR を作ってください" >&2
+    exit 1
+  fi
+done
+exit 0

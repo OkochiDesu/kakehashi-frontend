@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<!-- 構成の地図の元になる HTML。中身のデータは .github/scripts/project-map/build-map.sh が埋め込み、GitHub Pages に公開する。
+     このファイルをそのまま開いても、地図は出ない。見る方法は docs/map/README.md -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kakehashi-frontend の地図</title>
+<style>
+/* 色は、担当（人間、自動処理、Claude）と、選んだ部品のつながり（黄）だけに使う */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#ffffff, #161b26);
+  --ink: light-dark(#1b2333, #e8ebf2);
+  --soft: light-dark(#59637a, #a5aec2);
+  --line: light-dark(#d5dae4, #38415a);
+  --panel: light-dark(#f1f3f8, #202738);
+  --human: light-dark(#c2341b, #ff9079);
+  --auto: light-dark(#46566f, #b3c0d6);
+  --claude: light-dark(#2446a8, #9db6ff);
+  --human-lane: light-dark(#fde9e4, #3a211f);
+  --auto-lane: light-dark(#edf0f5, #222a3a);
+  --claude-lane: light-dark(#e3eafc, #1d2a50);
+  --mark: light-dark(#ffe07a, #6d5710);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ground); color: var(--ink); overflow-wrap: anywhere;
+  font: 16px/1.65 "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; text-align: left; }
+:focus-visible { outline: 3px solid var(--claude); outline-offset: 2px; }
+h1, h2, h3, h4, p, ol, ul, dl, dd { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+header, main > section { max-width: 1400px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); }
+header { padding-top: 36px; }
+h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+h2 { font-size: 24px; line-height: 1.35; }
+.lead { margin-top: 10px; max-width: 46em; }
+.lead a { color: var(--claude); }
+
+/* 仕事の流れ */
+#flow { padding-top: 28px; }
+#routes { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid var(--line); }
+#routes button { min-height: 44px; padding: 6px 0; border: 0; border-bottom: 4px solid transparent; background: none; color: var(--soft); }
+#routes button:hover { color: var(--ink); }
+#routes button[aria-pressed=true] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
+#lanes { position: relative; display: grid; grid-template: none / 112px repeat(var(--n), minmax(0, 1fr)); margin-top: 20px; }
+#lanes svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lane { grid-column: 1 / -1; min-height: 116px; padding: 16px; border-bottom: 4px solid var(--ground); background: var(--tint); color: var(--who); font-weight: 700; line-height: 1.4; }
+.lane span { display: block; width: 84px; }
+#steps { display: contents; }
+.step { position: relative; align-self: center; margin: 18px 10px; padding: 10px 12px; border: 2px solid var(--who); border-radius: 6px; background: var(--ground); font-size: 14px; line-height: 1.55; }
+.step.stack { margin-block: 7px; }
+.step .who { display: none; }
+.step button { display: block; margin-top: 4px; padding: 2px 0; border: 0; background: none; color: var(--who); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.human { --who: var(--human); --tint: var(--human-lane); }
+.auto { --who: var(--auto); --tint: var(--auto-lane); }
+.claude { --who: var(--claude); --tint: var(--claude-lane); }
+
+/* 部品の一覧（左）と、選んだ部品のつながり（右） */
+#parts { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 0 36px; align-items: start; padding-top: 56px; padding-bottom: 64px; }
+.top { grid-column: 1 / -1; margin-bottom: 20px; }
+.top p { color: var(--soft); font-size: 15px; }
+#side { position: sticky; top: 0; display: flex; flex-direction: column; max-height: 100vh; padding: 12px 0; }
+#find { width: 100%; min-height: 46px; padding: 6px 14px; border: 2px solid var(--soft); border-radius: 6px; background: var(--ground); }
+#index { margin-top: 12px; padding-right: 8px; overflow-y: auto; }
+.region { margin-bottom: 26px; }
+.region h3 { padding-bottom: 4px; border-bottom: 2px solid var(--ink); font-size: 16px; line-height: 1.4; }
+.region h4 { margin-top: 10px; color: var(--soft); font-size: 13px; font-weight: 400; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; width: 100%; padding: 4px 8px; margin: 1px 0; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.45; }
+.part:hover { background: var(--panel); }
+.part.near { background: var(--mark); }
+.part.me { background: var(--ink); color: var(--ground); }
+.part small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
+.part i { color: var(--soft); font-size: 13px; font-style: normal; font-variant-numeric: tabular-nums; }
+.part.me :is(small, i) { color: inherit; }
+#panel { padding: 24px; border-radius: 8px; background: var(--panel); font-size: 15px; }
+#panel h2:focus { outline: none; }
+#panel h3 { margin: 28px 0 6px; font-size: 16px; }
+#panel p + p { margin-top: 8px; }
+#panel a { color: var(--claude); }
+.path, .note { font-size: 13px; }
+.note { color: var(--soft); }
+#panel dl { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 4px 10px; margin-top: 14px; font-size: 14px; }
+dt { color: var(--soft); }
+.impact { margin-top: 16px; font-weight: 700; }
+
+/* つながりの図。左から、きっかけ、呼び出し元、選んだ部品、使っているもの */
+#deps { position: relative; display: flex; gap: 36px; margin-top: 6px; padding: 16px; border-radius: 6px; background: var(--ground); overflow-x: auto; }
+#deps svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+#deps path { fill: none; stroke: var(--soft); stroke-width: 1.5; opacity: .6; }
+#deps path.direct { stroke: var(--ink); stroke-width: 2.5; opacity: 1; }
+#deps.look path { opacity: .12; }
+#deps.look path.on { stroke: var(--ink); stroke-width: 3; opacity: 1; }
+.col { position: relative; flex: 1 1 0; min-width: 102px; display: flex; flex-direction: column; gap: 8px; }
+.col h4 { color: var(--soft); font-size: 13px; line-height: 1.4; }
+.col div { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.box { width: 100%; padding: 6px 10px; border: 1.5px solid var(--soft); border-radius: 6px; background: var(--ground); font-size: 14px; line-height: 1.4; }
+.box:hover { background: var(--mark); }
+.box small { display: block; color: var(--soft); font-size: 12px; }
+.box.near { border: 3px solid var(--ink); padding: 4.5px 8.5px; }
+.box.me { border-color: var(--ink); background: var(--ink); color: var(--ground); font-weight: 700; }
+
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; }
+.uses > li { padding: 8px 0; border-top: 1px solid var(--line); }
+.uses button { padding: 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.uses span { margin-left: 10px; color: var(--soft); font-size: 13px; }
+.code { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; }
+.code code { color: var(--soft); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+summary { min-height: 32px; cursor: pointer; }
+.steps div { font-size: 14px; line-height: 1.6; }
+.steps .job { margin-top: 10px; font-weight: 700; }
+#close { display: none; }
+footer { padding: 20px 16px 40px; color: var(--soft); font-size: 13px; text-align: center; }
+
+/* 横に並べると字が詰まる幅では、流れを縦に並べる */
+@media (max-width: 1080px) {
+  #lanes { display: block; } #lanes svg, .lane { display: none; }
+  .step { margin: 0 0 18px; padding: 12px 14px; border-width: 0 0 0 6px; border-radius: 0; background: var(--tint); font-size: 15px; }
+  .step:not(:last-child)::after { content: ""; position: absolute; left: 20px; bottom: -14px; border: 7px solid transparent; border-top: 9px solid var(--soft); border-bottom: 0; }
+  .step.or { margin-bottom: 40px; } .step.or:not(:last-child)::after { content: attr(data-join); bottom: -32px; border: 0; color: var(--soft); font-size: 13px; }
+  .step .who { display: block; color: var(--who); font-size: 13px; font-weight: 700; }
+  .step button { min-height: 32px; font-size: 14px; }
+  #parts { grid-template-columns: 230px minmax(0, 1fr); gap: 0 20px; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+}
+/* 狭い画面では、説明を下から重ねて出す */
+@media (max-width: 760px) {
+  header { padding-top: 24px; }
+  #routes { display: grid; } #routes button { border-bottom: 0; border-left: 4px solid transparent; padding-left: 12px; }
+  #parts { display: block; }
+  #side { position: static; max-height: none; } .part { padding-block: 9px; }
+  #deps { display: grid; gap: 14px; } #deps svg { display: none; }
+  #panel { position: fixed; inset: auto 0 0; z-index: 1; max-height: 85vh; overflow-y: auto; border-top: 3px solid var(--ink); border-radius: 0; }
+  #panel:not(.open) { display: none; }
+  #close { display: block; float: right; min-height: 44px; padding: 0 14px; border: 2px solid var(--soft); border-radius: 6px; background: var(--ground); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>kakehashi-frontend の地図</h1>
+  <p class="lead">人間が作業を依頼すると、GitHub の自動処理と Claude が実装とレビューを進めます。最後に人間が確認してマージします。</p>
+  <p class="lead">部品を直すときは、<a href="#parts">部品のつながり</a>で、どこから呼ばれているかを確認できます。</p>
+</header>
+<main>
+  <section id="flow" aria-label="仕事の流れ">
+    <div id="routes" role="group" aria-label="見たい流れ"></div>
+    <div id="lanes"></div>
+  </section>
+  <section id="parts">
+    <div class="top">
+      <h2>部品のつながり</h2>
+      <p>直したい部品を選ぶと、どこから呼ばれ、何を使っているかが出ます。一覧の数字は、直接の呼び出し元の数です。</p>
+    </div>
+    <div id="side">
+      <input id="find" type="search" placeholder="名前や説明で探す" aria-label="名前や説明で探す">
+      <div id="index"></div>
+    </div>
+    <aside id="panel" aria-live="polite" aria-label="選んだ部品の説明"></aside>
+  </section>
+</main>
+<footer id="made"></footer>
+<script id="data" type="application/json">
+__MAP_DATA__
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), panel = $('panel');
+// 文字はすべて textContent で入れる（ファイルの中身を HTML として扱わない）
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const add = (parent, ...kids) => { parent.append(...kids); return parent; };
+const button = (cls, text, click) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = click; return b; };
+let data;
+try { data = JSON.parse($('data').textContent); } catch { data = null; }
+if (!data) { document.querySelector('.lead').textContent = 'これは地図の元のファイルで、データが入っていません。見る方法は docs/map/README.md にあります。'; document.querySelector('main').hidden = true; }
+else {
+  const byId = new Map(data.nodes.map(n => [n.id, n]));
+  // 名前の区切り（- _ . /）と、大文字の前で折り返せるようにする
+  const soft = s => s.replace(/([-_.\/])/g, '$1\u200b').replace(/([a-z])([A-Z])/g, '$1\u200b$2');
+
+  // 1. 仕事の流れ。担当ごとの段に、順番に左から置く
+  const lanes = { human: '人間', auto: 'GitHub の自動処理', claude: 'Claude' }, names = Object.keys(lanes);
+  const laneOf = s => s.lane || (byId.get(s.at).group === '人間' ? 'human' : byId.get(s.at).region === 'claude' ? 'claude' : 'auto');
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  function showRoute(r) {
+    [...$('routes').children].forEach((b, i) => b.setAttribute('aria-pressed', data.routes[i] === r));
+    const steps = el('ol'); steps.id = 'steps';
+    // 同じ列に置く手順。parallel は、どちらからでも次の手順に進む。branch は、同じきっかけで動くだけで、次の手順には進まない
+    const placed = [], join = s => s?.parallel ? 'または' : s?.branch ? 'ほかに' : '';
+    r.steps.forEach(s => {
+      const lane = laneOf(s), col = join(s) ? placed.at(-1).col : (placed.at(-1)?.col || 1) + 1;
+      placed.push({ s, lane, col, order: placed.filter(p => p.col === col && p.lane === lane).length });
+    });
+    const col = placed.at(-1).col, stack = p => placed.filter(q => q.col === p.col && q.lane === p.lane).length;
+    // 段の高さは、縦に並ぶ手順が一番多い列に合わせる
+    const rows = names.map(n => Math.max(1, ...placed.filter(p => p.lane === n).map(p => p.order + 1)));
+    const top = names.map((n, i) => 1 + rows.slice(0, i).reduce((a, b) => a + b, 0));
+    placed.forEach((p, i) => {
+      const { s, lane } = p, k = names.indexOf(lane), many = stack(p) > 1;
+      // 縦に並べる画面では、branch の後に矢印を出さず、次の手順がどの手順の続きかを文字で出す
+      const from = placed.filter(q => q.col === p.col && !q.s.branch).map(q => byId.get(q.s.at).label).join(' か ');
+      const next = join(placed[i + 1]?.s) || (s.branch && placed[i + 1] ? `「${from}」の次に` : '');
+      const li = el('li', 'step ' + lane + (next ? ' or' : '') + (many ? ' stack' : ''));
+      li.dataset.join = next; if (s.branch) li.dataset.end = '';
+      li.style.gridArea = `${top[k] + p.order} / ${p.col} / span ${many ? 1 : rows[k]} / span 1`;
+      add(steps, add(li, el('span', 'who', lanes[lane]), el('div', '', s.text), button('', soft(byId.get(s.at).label), () => select(s.at, true))));
+    });
+    $('lanes').style.setProperty('--n', col - 1);
+    $('lanes').replaceChildren(...names.map((n, i) => { const d = add(el('div', 'lane ' + n), el('span', '', lanes[n])); d.style.gridRow = `${top[i]} / span ${rows[i]}`; return d; }), svg, steps);
+    draw();
+  }
+  // 横に並んでいればまっすぐ、違う段なら次の列の真上か真下まで進んでから曲がる。縦に並ぶ手順には、列のすき間を通って左から入る
+  function draw() {
+    const base = $('lanes').getBoundingClientRect();
+    const box = [...document.querySelectorAll('.step')].map(e => { const r = e.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top, lane: e.classList[1], stack: e.classList.contains('stack'), end: 'end' in e.dataset, col: +e.style.gridColumnStart }; });
+    svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--ink)"/></marker></defs>';
+    box.filter(p => !p.end).flatMap(p => box.filter(q => q.col === p.col + 1).map(q => [p, q])).forEach(([p, q]) => {
+      const path = document.createElementNS(NS, 'path'), dir = q.y > p.y ? 1 : -1, c = 16, x = q.l - 14, e = 5;
+      path.setAttribute('d', Math.abs(p.y - q.y) < 2 * e && p.lane === q.lane ? `M${p.r} ${p.y}H${q.l - 1}`
+        : q.stack || p.lane === q.lane ? `M${p.r} ${p.y}H${x - e}Q${x} ${p.y} ${x} ${p.y + e * dir}V${q.y - e * dir}Q${x} ${q.y} ${x + e} ${q.y}H${q.l - 1}` : `M${p.r} ${p.y}H${q.x - c}Q${q.x} ${p.y} ${q.x} ${p.y + c * dir}V${dir > 0 ? q.t - 1 : q.b + 1}`);
+      path.setAttribute('style', 'fill:none;stroke:var(--ink);stroke-width:2.5'); path.setAttribute('marker-end', 'url(#tip)'); svg.append(path);
+    });
+  }
+  data.routes.forEach(r => add($('routes'), button('', r.title, () => showRoute(r))));
+  if (data.routes.length) { showRoute(data.routes[0]); const ro = new ResizeObserver(draw); ro.observe($('lanes')); } else $('flow').hidden = true;
+
+  // 2. 部品の一覧。決まった並びにない区画の中のグループも、後ろに並べる
+  const regions = {
+    app: 'アプリケーション', 'wf-ai': 'Claude が動くワークフロー', github: 'GitHub の設定とイベント', 'wf-check': 'PR を検査するワークフロー',
+    'wf-state': '状態の更新・通知・記録のワークフロー', scripts: 'ワークフローが呼ぶスクリプト', claude: 'Claude Code の設定', env: '開発環境', docs: '文書'
+  };
+  const groups = { github: ['人間', 'イベント', '保護と検査', '鍵・変数・bot', 'テンプレートと定義'], claude: ['実行場所', 'ルールと設定', 'スキル・hook など'],
+    app: ['設計', ...data.layers, 'アプリ本体', 'テスト', 'ビルド'] };
+  const parts = new Map(); let current = null;
+  function list(nodes, detail) {
+    return add(el('ul'), ...nodes.map(n => {
+      const b = button('part', soft(n.label), () => select(n.id, true));
+      const callers = into(n.id).length; if (callers) add(b, el('i', '', callers));
+      if (detail && n.summary) add(b, el('small', '', n.summary.length > 70 ? n.summary.slice(0, 70) + '…' : n.summary));
+      parts.set(n.id, b); return add(el('li'), b);
+    }));
+  }
+  function showIndex(q) {
+    parts.clear();
+    const hit = n => !q || [n.label, n.path, n.summary, n.name].some(t => t && t.toLowerCase().includes(q));
+    const found = Object.keys(regions).flatMap(r => {
+      const nodes = data.nodes.filter(n => n.region === r && hit(n)); if (!nodes.length) return [];
+      const box = add(el('section', 'region'), el('h3', '', regions[r]));
+      for (const g of new Set([...(groups[r] || []), ...nodes.map(n => n.group)])) {
+        const some = nodes.filter(n => n.group === g); if (!some.length) continue;
+        if (g) add(box, el('h4', '', g)); add(box, list(some, q));
+      }
+      return [box];
+    });
+    $('index').replaceChildren(...(found.length ? found : [el('p', '', `「${q}」に合う部品はありません。別の言葉で探してください。`)]));
+    paint();
+  }
+  const near = id => new Set(data.edges.flatMap(e => e.from === id ? [e.to] : e.to === id ? [e.from] : []));
+  function paint() {
+    const n = near(current);
+    parts.forEach((b, id) => { b.classList.toggle('me', id === current); b.classList.toggle('near', id !== current && n.has(id)); b.setAttribute('aria-pressed', id === current); });
+  }
+
+  // 3. 選んだ部品の説明。行番号はこの地図を作った版のものなので、リンクもその版を指す
+  const link = (text, url) => { const a = el('a', '', text); a.href = `https://github.com/${data.repo}/blob/${url}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+  const file = (path, text) => link(text || path, `main/${path}`);
+  const line = r => link(`${r.path.split('/').slice(r.path.endsWith('README.md') ? -2 : -1).join('/')} の ${r.line}行目`, `${data.commit}/${r.path}${r.path.endsWith('.md') ? '?plain=1' : ''}#L${r.line}`);
+  const quote = r => add(el('span', 'code'), line(r), ' ', el('code', '', r.text));
+  const section = (title, items, note) => items.length ? [el('h3', '', title), ...(note ? [el('p', 'note', note)] : []), add(el('ul'), ...items)] : [];
+  const into = id => data.edges.filter(e => e.to === id), outOf = id => data.edges.filter(e => e.from === id);
+  const isFlow = id => byId.get(id).region.startsWith('wf-');
+  // from のファイルの中で、to の名前が書かれている行
+  const places = (from, to) => (byId.get(to).refs || []).filter(r => r.kind === 'code' && r.path === byId.get(from).path);
+  const uses = (title, edges, end, note) => {
+    const s = section(title, edges.map(e => add(el('li'), button('', byId.get(e[end]).label, () => select(e[end], true)), el('span', '', e.label), ...places(e.from, e.to).map(quote))), note);
+    s.at(-1)?.classList.add('uses'); return s;
+  };
+
+  // つながりを、選んだ部品からの距離で列に分ける。ワークフローを動かすものは、左端の「きっかけ」に置き、その先はたどらない
+  function trace(id) {
+    const wires = [], start = new Set(), before = new Map(), after = new Map();
+    const wire = (a, b, label) => { if (!wires.some(w => w.a === a && w.b === b)) wires.push({ a, b, label }); };
+    const back = (at, depth, seen) => into(at).forEach(({ from, label }) => {
+      if (seen.includes(from)) return;
+      // 呼び出し元のワークフローが、ほかのワークフローのきっかけにもなることがあるので、別の箱にする
+      if (isFlow(at) || from.startsWith('event:')) { start.add(from); wire('start ' + from, at, label); return; }
+      wire(from, at, label); before.set(from, Math.max(before.get(from) || 0, depth)); back(from, depth + 1, [...seen, from]);
+    });
+    const ahead = (at, depth, seen) => outOf(at).forEach(({ to, label }) => {
+      if (seen.includes(to)) return;
+      wire(at, to, label); after.set(to, Math.max(after.get(to) || 0, depth));
+      if (byId.get(to).region === 'scripts') ahead(to, depth + 1, [...seen, to]);
+    });
+    back(id, 1, [id]); ahead(id, 1, [id]);
+    const columns = [{ title: '選んだ部品', keys: [id] }];
+    const level = (map, n) => [...map].filter(([, d]) => d === n).map(([k]) => k);
+    // 線が交わりにくいように、隣の列のつながる相手の順に並べる
+    const sort = (keys, near, other) => { const rank = k => { const at = wires.filter(w => w[near] === k).map(w => columns.flatMap(c => c.keys).indexOf(w[other])).filter(i => i >= 0); return at.reduce((a, b) => a + b, 0) / (at.length || 1); }; return keys.map(k => [rank(k), k]).sort((a, b) => a[0] - b[0]).map(x => x[1]); };
+    for (let n = 1, k; (k = level(before, n)).length; n++) columns.unshift({ title: n === 1 ? '呼び出し元' : 'その呼び出し元', keys: sort(k, 'a', 'b') });
+    if (start.size) columns.unshift({ title: 'きっかけ', keys: sort([...start].map(k => 'start ' + k), 'a', 'b') });
+    for (let n = 1, k; (k = level(after, n)).length; n++) columns.push({ title: n === 1 ? '使っているもの' : 'その先で使っているもの', keys: sort(k, 'b', 'a') });
+    return { columns, wires, flows: [...before.keys()].filter(isFlow) };
+  }
+  let redraw = () => {};
+  function graph(id, { columns, wires }) {
+    const box = el('div'), lines = document.createElementNS(NS, 'svg'), at = new Map(); box.id = 'deps'; lines.setAttribute('aria-hidden', 'true'); add(box, lines);
+    const middle = columns.findIndex(c => c.keys[0] === id);
+    columns.forEach((c, i) => {
+      const col = el('div');
+      for (const key of c.keys) {
+        const real = key.replace(/^start /, ''), b = button('box' + (key === id ? ' me' : wires.some(w => w.a === key && w.b === id || w.a === id && w.b === key) ? ' near' : ''), soft(byId.get(real).label), () => select(real, true));
+        const labels = [...new Set(wires.filter(w => (i < middle ? w.a : w.b) === key).flatMap(w => (w.label || '').split('、')))].filter(l => l && l !== '使う');
+        if (i !== middle && labels.length) add(b, el('small', '', labels.join('、')));
+        const look = on => { box.classList.toggle('look', on); wires.forEach(w => w.path?.classList.toggle('on', on && (w.a === key || w.b === key))); };
+        b.onmouseenter = b.onfocus = () => look(key !== id); b.onmouseleave = b.onblur = () => look(false);
+        at.set(key, b); add(col, b);
+      }
+      add(box, add(el('div', 'col'), el('h4', '', c.title), col));
+    });
+    redraw = () => {
+      const base = box.getBoundingClientRect(), place = e => { const r = e.getBoundingClientRect(); return { l: r.left - base.left + box.scrollLeft, r: r.right - base.left + box.scrollLeft, y: (r.top + r.bottom) / 2 - base.top }; };
+      lines.replaceChildren(); lines.setAttribute('width', 0); lines.setAttribute('height', box.clientHeight); lines.setAttribute('width', box.scrollWidth);
+      for (const w of wires) {
+        const p = place(at.get(w.a)), q = place(at.get(w.b)), c = Math.max(24, (q.l - p.r) / 2); w.path = document.createElementNS(NS, 'path');
+        w.path.setAttribute('d', `M${p.r} ${p.y}C${p.r + c} ${p.y} ${q.l - c} ${q.y} ${q.l} ${q.y}`);
+        if (w.a === id || w.b === id) w.path.setAttribute('class', 'direct');
+        lines.append(w.path);
+      }
+    };
+    return box;
+  }
+  function describe(n) {
+    const title = el('h2', '', n.label); title.tabIndex = -1;
+    panel.replaceChildren(button('', '閉じる', () => panel.classList.remove('open')), title); panel.firstChild.id = 'close'; panel.scrollTop = 0;
+    if (n.path || n.doc) add(panel, add(el('p', 'path'), file(n.path || n.doc)));
+    add(panel, el('p', '', n.summary || '説明がまだありません。ファイルの先頭にコメントを書くと、ここに出ます。'));
+    const callers = into(n.id), route = trace(n.id);
+    if (n.region === 'scripts' || n.region === 'claude' || n.region === 'env' || n.region === 'docs')
+      add(panel, el('p', 'impact', callers.length ? `直接の呼び出し元は ${callers.length}か所です。${route.flows.length ? `さかのぼると、ワークフロー ${route.flows.length}本で使われています。` : ''}` : '呼び出し元は見つかっていません。'));
+    if (route.wires.length) add(panel, el('p', 'note', '太い枠は、選んだ部品と直接つながっているものです。箱を選ぶと、その部品に移ります。'), graph(n.id, route));
+
+    const refs = n.refs || [], from = new Set(callers.map(e => byId.get(e.from).path)), own = n.tests || [];
+    const tested = [...new Set([...own, ...refs.filter(r => r.kind === 'test').map(r => r.path)])];
+    const others = refs.filter(r => r.kind !== 'test' && !(r.kind === 'code' && from.has(r.path)));
+    const left = add(el('div'), ...uses(isFlow(n.id) ? '起動のきっかけ' : '呼び出している場所', callers, 'from'),
+      ...section('関連するテスト', tested.map(t => add(el('li'), file(t, t.split('/').pop()), own.includes(t) ? '' : el('span', 'note', '（名前が出てくる）')))));
+    if (others.length) {
+      const more = add(el('details'), el('summary', '', `${others.length}行を見る`), ...others.map(quote)); more.open = others.length <= 6;
+      add(left, el('h3', '', 'ほかに名前が書かれている場所'), el('p', 'note', 'コメントや文書です。「変えるときは一緒に直す」と書いてあることがあります。'), more);
+    }
+    const right = add(el('div'), ...uses('使っているもの', outOf(n.id), 'to'));
+    if (n.facts?.length) add(right, add(el('dl'), ...n.facts.flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)])));
+    for (const s of n.sections || []) {
+      const box = el('div', s.title === '目的' ? '' : 'steps');
+      if (s.title === '目的') add(box, el('p', '', s.lines.map(l => l.trim()).join('')));
+      else s.lines.forEach(l => { const d = el('div', /^\s*\[/.test(l) ? 'job' : '', l.replace(/│/g, '').trim()); d.style.paddingLeft = Math.max(0, Math.min(l.search(/\S/), 14)) * 5 + 'px'; add(box, d); });
+      add(right, el('h3', '', s.title), box);
+    }
+    add(right, ...section('関係する設計判断', (n.adrs || []).map(a => add(el('li'), file(a.path, a.title)))));
+    add(panel, add(el('div', 'cols'), left, right)); redraw();
+  }
+  function select(id, open) {
+    const inside = panel.contains(document.activeElement);
+    current = id; redraw = () => {};
+    if (open) panel.classList.add('open');
+    describe(byId.get(id)); paint();
+    if (!open) return;
+    // 選んだ部品を URL に残し、ブラウザの「戻る」で前の部品に戻れるようにする
+    if (decodeURIComponent(location.hash.slice(1)) !== id) history.pushState(null, '', '#' + encodeURIComponent(id));
+    if (inside) panel.querySelector('h2').focus({ preventScroll: true });
+    const top = panel.getBoundingClientRect().top;
+    if (getComputedStyle(panel).position !== 'fixed' && (top < 0 || top > innerHeight * .4))
+      panel.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  const fromUrl = () => { try { const id = decodeURIComponent(location.hash.slice(1)); return byId.has(id) ? id : null; } catch { return null; } };
+  const first = '.github/scripts/ai-implement/set-status.sh', initial = byId.has(first) ? first : data.nodes[0].id;
+  // URL に部品の名前がない履歴に戻ったときは、開いたときと同じ表示にする
+  addEventListener('popstate', () => { const id = fromUrl(); if (id) select(id, true); else { select(initial); panel.classList.remove('open'); } });
+  // 履歴を増やすと、「戻る」で前の部品に戻るまでの回数が増えるので、画面を動かすだけにする
+  document.querySelector('a[href="#parts"]').addEventListener('click', e => { e.preventDefault(); $('parts').scrollIntoView(); });
+  $('find').addEventListener('input', e => showIndex(e.target.value.trim().toLowerCase()));
+  addEventListener('keydown', e => { if (e.key === 'Escape') panel.classList.remove('open'); });
+  showIndex('');
+  if (fromUrl()) select(fromUrl(), true); else select(initial);
+  new ResizeObserver(() => redraw()).observe(panel);
+  $('made').textContent = `${data.date} の main（${data.commit.slice(0, 7)}）から自動で作りました。`;
+}
+}
+</script>
+</body>
+</html>

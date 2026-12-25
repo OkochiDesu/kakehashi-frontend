@@ -1,0 +1,170 @@
+# PR の状態が変わるたびに、人間がレビューしてよい PR にだけ、ラベル「PR_確認待ち」と、確認が要るかどうかの判定のラベルを付ける。影響の小さい PR は、自動でマージし、元の Issue を閉じる。
+#
+# 目的
+#   人間は、CI が成功し、AI レビューと指摘への対応が終わった版だけをレビューしたい。
+#   それを PR ごとに自分で確かめるのは手間で、壊れた版や、AI がまだ直している版を見てしまう。
+#   ラベルで知らせ、PR の一覧から、今レビューしてよい PR だけを探せるようにする。
+#   文書の直しのような影響の小さい PR まで人間が確かめると、大事な PR を確かめる時間が減るので、AI に任せる。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: CI、AI レビュー、自動修正、競合の確認（pr-conflict-scan.yml）、競合の解消（ai-resolve-conflict.yml）、
+#             レビューの送信（review-submitted.yml）の終了。
+#             PR の作成、push、下書きの解除と、main への push では、競合の確認が終わったときに動く。
+#             PR の会話欄へのコメント。または手動の実行
+#     │
+#   [update]  開いている PR をすべて調べ、ラベルを付け外しする。権限は PR と Issue への書き込みと、検査の結果の読み取り
+#     1. リポジトリ（main）を取得する
+#     2. PR ごとに、レビューしてよいかを調べ、ラベルを付け外しする … scripts/pr-ready/update-pr-ready.sh
+#     3. レビューしてよい PR に、「PR_影響小」か「PR_要確認」を付ける … scripts/pr-impact/update-impact-label.sh
+#     │ 「PR_影響小」の PR があるか
+#   [merge]   リポジトリの変数 AUTO_MERGE が on で、「PR_影響小」の PR があるときだけ動く。権限は PR への書き込みと、マージ専用の App の鍵
+#     1. リポジトリ（main）を、履歴ごと取得する
+#     2. マージ専用の App のトークンを作る
+#     3. 条件を調べ直し、満たす PR をマージする … scripts/pr-impact/merge-small-prs.sh
+#     │
+#   [close-issues]  マージする PR がないときも、毎回動く。前の実行で閉じ損ねた Issue も閉じるため。権限は Issue への書き込みと、PR の読み取り
+#     1. リポジトリ（main）を取得する
+#     2. 自動でマージした PR の、元の Issue を閉じる … scripts/pr-impact/close-merged-issues.sh
+#
+# 前提
+#   - 自動マージの準備と止め方は docs/workflows/auto-merge.md、判定の条件は docs/workflows/pr-impact.md
+#   - 4つのラベルは、.github/labels.yml に書く（sync-labels.yml が GitHub に作る）
+#   - REVIEWER、MAX_REVIEWS、MANUAL_MARKER は ai-review.yml と同じ値にする（食い違いは test-pr-ready.sh が見つける）
+#   - きっかけのワークフローの名前（CI、PR - AI review、PR - AI fix、PR - Conflict scan、PR - Conflict resolve (AI)、PR - Review submitted (trigger only)）を変えるときは、ここも直す
+#   - pull_request_target は使わない。公開リポジトリでは、GitHub が既定でブロックする（kakehashi-backend#48 で、ジョブが動かずに止まった）。
+#     workflow_run は main の版で動くので、PR の版のワークフローに書き込みをさせない、という同じ考え方を保てる
+#   - push の後に古いラベルを外すのは、競合の確認の終了。競合の確認が CI の開始で動くことを前提にしている（外れていれば test-pr-ready.sh が見つける）
+#   - 下書きに戻しただけでは CI が動かないので、次のきっかけ（コメントなど）までラベルが残る
+
+name: PR - Ready label
+
+on:
+  # 開始（requested）では動かさない。判定に使う CI の結果、競合、レビュー、返信は、どれも終わったときに決まるため
+  workflow_run:
+    workflows: [CI, PR - AI review, PR - AI fix, PR - Conflict scan, PR - Conflict resolve (AI), PR - Review submitted (trigger only)]
+    types: [completed]
+  # 手元の Claude Code が、レビューの本文の指摘に会話欄で返信したとき
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 毎回すべての PR を調べ直すので、新しい実行が始まったら古い方は止めてよい。
+# ただし、PR ではない Issue へのコメントは調べずに終わるので、別のグループにして、動いている実行を止めない
+concurrency:
+  group: ${{ github.event_name == 'issue_comment' && !github.event.issue.pull_request && format('pr-ready-skip-{0}', github.run_id) || 'pr-ready' }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      small: ${{ steps.impact.outputs.found }}
+    permissions:
+      # 検査（CI のジョブ「check」）の結果を読む
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # workflow_run でも、取り出すのは main の版
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: レビューしてよい PR にラベルを付け、条件を満たさない PR から外す
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: PR_確認待ち
+          REVIEWER: kakehashi-reviewer[bot]
+          MAX_REVIEWS: 2
+          MANUAL_MARKER: "<!-- ai-review: manual -->"
+        run: bash .github/scripts/pr-ready/update-pr-ready.sh
+
+      # 前のステップが一部の PR で失敗しても、ほかの PR は判定する
+      - name: 確認が要るかどうかを判定し、ラベルを付ける
+        id: impact
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          READY_LABEL: PR_確認待ち
+          SKIP_LABEL: PR_影響小
+          NEEDED_LABEL: PR_要確認
+          REVIEWER: kakehashi-reviewer[bot]
+          MAX_REVIEWS: 2
+        run: bash .github/scripts/pr-impact/update-impact-label.sh
+
+  merge:
+    needs: update
+    # 変数を消すか、on 以外にすると、すぐに止まる
+    if: vars.AUTO_MERGE == 'on' && needs.update.outputs.small == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # マージ専用の App の鍵は、main のワークフローのこのジョブだけが使える
+    environment: auto-merge
+    permissions:
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # 取り消された PR を探すので、履歴をすべて取得する
+      - name: リポジトリを、履歴ごと取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: マージ専用の GitHub App のトークンを作る
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.KAKEHASHI_MERGER_CLIENT_ID }}
+          private-key: ${{ secrets.KAKEHASHI_MERGER_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: 影響の小さい PR をマージする
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          READY_LABEL: PR_確認待ち
+          SKIP_LABEL: PR_影響小
+          AUTO_LABEL: PR_自動マージ
+          REVIEWER: kakehashi-reviewer[bot]
+          MAX_REVIEWS: 2
+        run: bash .github/scripts/pr-impact/merge-small-prs.sh
+
+  close-issues:
+    needs: [update, merge]
+    # update が飛ばされた（PR ではない Issue へのコメントの）ときは動かさない。merge は、失敗しても、飛ばされても動かす
+    if: ${{ !cancelled() && needs.update.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: 自動でマージした PR の、元の Issue を閉じる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTO_LABEL: PR_自動マージ
+        run: bash .github/scripts/pr-impact/close-merged-issues.sh

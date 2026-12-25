@@ -1,0 +1,25 @@
+# 改行コードを LF に統一する。
+# Windows の git（core.autocrlf=true）で clone しても、コンテナ（Linux）で動くシェルスクリプトや
+# git フックが CRLF にならないようにする。この設定は各自の core.autocrlf より優先される。
+* text=auto eol=lf
+
+# Windows でだけ使うスクリプトは CRLF
+*.[cC][mM][dD] text eol=crlf
+*.[bB][aA][tT] text eol=crlf
+
+# バイナリ（改行コードを変換しない）
+*.jar  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.pdf  binary
+*.zip  binary
+*.woff  binary
+*.woff2 binary
+
+# 外部からコピーしたファイル。GitHub の PR 画面で差分を折りたたむ（開けば読める）
+.claude/skills/tech-writing/references/rules.md linguist-generated=true
+.claude/skills/tech-writing/LICENSE             linguist-generated=true

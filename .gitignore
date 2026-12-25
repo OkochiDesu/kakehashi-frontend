@@ -1,0 +1,34 @@
+# Nuxt と Node.js
+.nuxt/
+.output/
+.nitro/
+.data/
+.cache/
+dist/
+node_modules/
+*.log
+
+# 構成の地図を手元で作ったもの
+build/
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 秘密情報
+.env
+.env.*
+!.env.example
+*.pem
+
+# AI の作業用（ワークフローが PR 本文に使い、コミットしない）
+.ai/
+
+# Claude Code の個人設定（チーム共通設定は .claude/settings.json 側）
+.claude/settings.local.json

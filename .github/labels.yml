@@ -1,0 +1,66 @@
+# リポジトリのラベルの一覧。main に入ると、sync-labels.yml が GitHub のラベルをこの内容に合わせる。
+#
+# 目的
+#   ラベルの名前はワークフローとスクリプトが使うので、GitHub の画面で作ったり名前を変えたりすると、コードとずれる。
+#   kakehashi-backend#47 では、名前を変えた PR をマージした後に、GitHub のラベルを手で変える必要があった。
+#   ラベルもコードと同じ PR で変え、マージした時点でそろうようにする。
+#
+# 書き方
+#   - name、color、description を書く。名前を変えるときは、from_name に今の名前を書く（付いている Issue と PR から外れない）。
+#     名前を変えた後、次の PR で from_name を消す
+#   - ここにないラベルは、GitHub から消える。画面で作ったラベルも、次の同期で消える
+#   - Issue 用は「Issue_」、PR 用は「PR_」で始め、日本語を含める（docs/adr/infra-0009-pr-ready-label.md）。
+#     コードの中の名前がここにあるかは、scripts/sync-labels/tests/test-sync-labels.sh が調べる
+#   - Issue の状態のラベルは、進む順番に並べる。変えるときは README.md の「Issue の状態」と、
+#     scripts/ai-implement/set-status.sh も直す
+
+# Issue の状態（scripts/ai-implement/set-status.sh）
+- name: "Issue_作成中"
+  color: "#d4c5f9"
+  description: "Issue の内容を書いている途中"
+- name: "Issue_確認待ち"
+  color: "#fbca04"
+  description: "人間の確認を待っている"
+- name: "Issue_Workflows実行依頼"
+  color: "#0e8a16"
+  description: "付けると自動実装が始まる（リポジトリの持ち主だけ）"
+- name: "Issue_Workflows実行中"
+  color: "#1d76db"
+  description: "自動実装が動いている"
+- name: "Issue_PR作成済み"
+  color: "#c2e0c6"
+  description: "PR ができた。続きは PR で確認する"
+
+# Issue の種類
+- name: "Issue_毎日の改善"
+  color: "#bfdadc"
+  description: "毎日の改善で AI が作った Issue。実装は自動で始まる"
+
+# PR の状態（pr-ready.yml、ai-fix.yml、pr-conflict-scan.yml、ai-resolve-conflict.yml）
+- name: "PR_確認待ち"
+  color: "#0e8a16"
+  description: "CI、AI レビュー、指摘への対応が終わった。人間がレビューしてよい"
+- name: "PR_影響小"
+  color: "#c2e0c6"
+  description: "確認不要と判定した（影響レベル小で、AI レビューの指摘なし）。自動マージの対象"
+- name: "PR_自動マージ"
+  color: "#5319e7"
+  description: "人間の承認なしで自動でマージした。取り消した PR から外すと、自動マージが再開する"
+- name: "PR_要確認"
+  color: "#fbca04"
+  description: "人間が内容を確かめる必要がある"
+- name: "PR_AI対応不可"
+  color: "#d93f0b"
+  description: "CI の失敗を AI が直さなかった。人間か手元の Claude Code が直す"
+- name: "PR_競合あり"
+  color: "#b60205"
+  description: "main と競合していて、AI が解消しない。人間か手元の Claude Code が解消する"
+
+# Dependabot が自分の PR に付ける。Action の PR には既定の2つ、npm の PR には dependabot.yml で指定した dependencies を付ける。
+# 消しても Dependabot が作り直す
+- name: "dependencies"
+  color: "#0366d6"
+  description: "Pull requests that update a dependency file"
+- name: "github_actions"
+  color: "#000000"
+  description: "Pull requests that update GitHub Actions code"

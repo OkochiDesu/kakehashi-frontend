@@ -1,0 +1,53 @@
+# PR の本文の「マージ前に人間がすること」に、チェックの付いていない作業が残っていれば失敗する。
+#
+# 目的
+#   設定の画面での登録など、マージの前に人間が行う作業は、PR の本文に書くだけでは読み落とす。
+#   kakehashi-backend#38 では、使ってよい Action の一覧への登録を忘れたままマージし、自動修正のワークフローが始まらなくなった。
+#   このワークフローの成功をマージの条件にして、作業が終わるまでマージできないようにする。
+#   ci.yml に入れないのは、ci.yml が失敗すると AI レビューが始まらず、本文の編集のたびに AI レビューがやり直しになるため。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: PR の作成、PR への push、PR の本文の編集
+#     │
+#   [human-tasks]  作業が残っていないか調べる。Claude は動かさない。権限は読み取りだけ
+#     1. リポジトリを取得する
+#     2. 本文の「マージ前に人間がすること」に、チェックのない項目があれば失敗する … scripts/human-tasks/check-human-tasks.sh
+#
+# 前提
+#   - ジョブの名前「human-tasks」は、main の保護で成功を必須にする。変えると、どの PR もマージできなくなる
+#   - ワークフローの名前「PR - Human tasks」は、ほかのワークフローのきっかけに使わない。成功で AI レビューが動き直さないようにするため
+
+name: PR - Human tasks
+
+on:
+  pull_request:
+    # edited: チェックを付けたときに、もう一度調べるため
+    types: [opened, synchronize, reopened, edited]
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# 続けて編集したら、古い方を止める
+concurrency:
+  group: human-tasks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  human-tasks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: マージ前に人間がする作業が、すべて終わっているか調べる
+        env:
+          # 本文は PR を作った人が書けるので、run に直接埋め込まず、環境変数で渡す
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash .github/scripts/human-tasks/check-human-tasks.sh

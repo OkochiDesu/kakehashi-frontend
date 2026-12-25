@@ -1,0 +1,65 @@
+# main で使うライブラリを保存し、CI と Claude のジョブが毎回ダウンロードしなくて済むようにする。
+#
+# 目的
+#   毎回ダウンロードすると、配布元（npm など）が「アクセスが多すぎる」（429）と断り、変更と関係なく CI が失敗する。
+#   PR で保存したキャッシュは、GitHub の決まりでほかの PR から使えない。どの PR からも使える main のキャッシュを用意する。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: main への push、毎日 5時30分（日本時間）、または手動の実行
+#     │
+#   [save]  キャッシュがなければ、ビルドして保存する。Claude は動かさない。権限は読み取りだけ
+#     1. リポジトリを取得する
+#     2. 開発ツールを入れ、今のキャッシュを取り出す … actions/setup-toolchain/action.yml
+#     3. 今の設定と同じキャッシュがなければ、ビルドとテストを行い、ダウンロードしたものを保存する
+#
+# 前提
+#   - 何を保存するかは setup-toolchain が決める。ここにはアプリの言語に関わることを書かない
+#   - 7日間使われないキャッシュと、全体で10GBを超えた分の古いキャッシュは、GitHub が消す。毎日の実行で作り直す
+#   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
+
+name: Main - Dependency cache
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # daily-improve.yml（6時）より前に用意する
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+concurrency:
+  group: dependency-cache
+  cancel-in-progress: false
+
+jobs:
+  save:
+    # 手動の実行で main 以外を選んでも、ほかの PR から使えないキャッシュを作らない
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 開発ツールを入れ、今のキャッシュを取り出す
+        id: toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: ビルドとテストを行い、必要なものをダウンロードする
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: mise run build
+
+      - name: ライブラリを保存する
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.toolchain.outputs.cache-path }}
+          key: ${{ steps.toolchain.outputs.cache-key }}

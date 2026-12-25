@@ -1,0 +1,52 @@
+# CodeQL のアラートを毎日調べ、アラートごとに Issue を作り、アラートが閉じたら Issue も閉じる。直っていなければ開き直す。
+#
+# 目的
+#   CodeQL がコードの脆弱性を見つけても、アラートは Security タブに出るだけで、人間が見に行かないと気づかない。
+#   アラートを Issue にして持ち主に知らせ、持ち主が「Issue_Workflows実行依頼」を付ければ、自動実装で直せるようにする。
+#
+# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+#
+#   きっかけ: 毎日 9時30分（日本時間）。または手動の実行
+#     │
+#   [sync]  アラートと Issue を合わせる。Claude は動かさない。権限は、アラートの読み取りと Issue の書き込み
+#     1. リポジトリを取得する
+#     2. Issue のないアラートの Issue を作り、直っていないアラートの Issue を開き直し、アラートが閉じた Issue を閉じる
+#                                                          … scripts/codeql-issues/sync-issues.sh
+#
+# 前提
+#   - CodeQL のアラートができたときに動くきっかけ（code_scanning_alert）は、GitHub Actions では使えないので、毎日調べる
+#   - 作った Issue は公開される。アラートの場所と種類を書くことは、持ち主が決めた（docs/adr/infra-0018-codeql-alert-issues.md）
+#   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
+
+name: Daily - CodeQL issues
+
+on:
+  schedule:
+    # report-failures.yml（9時）と時刻をずらす
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # CodeQL のアラートを読む
+      security-events: read
+      issues: write
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: CodeQL のアラートから Issue を作り、直っていなければ開き直し、閉じたアラートの Issue を閉じる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/codeql-issues/sync-issues.sh

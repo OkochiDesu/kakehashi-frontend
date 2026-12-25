@@ -1,0 +1,148 @@
+# マージされた PR ごとに、AI の作業の評価に使う数字をマージのたびに数え、metrics ブランチと Langfuse に記録する。
+#
+# 目的
+#   AI に任せる範囲を広げてよいかを、感覚で決めると、悪くなっても気づけない。
+#   人間の指摘の数、最初の CI の成否、やり直しの回数、時間と使用量を同じ数え方で残し、数字で判断できるようにする。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/record-metrics.md）
+#
+#   きっかけ: main への push（マージのたび）。毎日 10時（日本時間）にも動き、マージのときに記録できなかった PR を拾う。または手動の実行
+#     │
+#   [collect]  PR を集めて数える。Claude は動かさない。権限は読み取りだけ
+#     1. リポジトリを取得する
+#     2. main への push で動いたときは、マージされた PR が GitHub の検索に出るまで1分待つ
+#     3. まだ記録していない PR を1件ずつ数え、ファイルにする … scripts/record-metrics/collect-metrics.sh
+#     │ PR ごとの数字のファイル。1件もなければ、次の2つは動かない
+#   [send]     Langfuse に送る。Langfuse の鍵と、文章を開く鍵を使えるのは、このジョブだけ
+#     1. 暗号化された文章を開き、トレースと点数にして送る  … scripts/record-metrics/send-metrics.sh
+#     │ 1件でも送れなければ、次のジョブは動かない
+#   [save]     metrics ブランチに残し、記録済みにする。権限はリポジトリへの書き込み
+#     1. 数字のファイルを足して push する                … scripts/record-metrics/save-metrics.sh
+#
+# 前提
+#   - main からしか使えない Environment「langfuse」に、鍵とプロジェクトの ID を登録する（手順は docs/notes/github-actions.md）
+#   - send が失敗すると、PR は記録済みにならず、次の実行がもう一度数えて送る。3日を超えて失敗が続いたときは、days を増やして手動で実行する
+#   - PR がマージされた後に終わった Claude の使用量は入らない。入れるときは、手動の実行で resend をオンにする
+#   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
+
+name: PR - Record metrics
+
+on:
+  # PR のイベントではなく push にする。main の版で動き、main に限った Environment「langfuse」の鍵を使えるため
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "何日前までにマージされた PR を数えるか"
+        type: number
+        default: 3
+      resend:
+        description: "記録済みの PR も数え直し、Langfuse にも送り直す"
+        type: boolean
+        default: false
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+# metrics ブランチへの push が重ならないように、1つずつ動かす。
+# days や resend を指定した手動の実行を失わないように、待っている実行も取り消さず、順番に動かす
+concurrency:
+  group: record-metrics
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      count: ${{ steps.collect.outputs.count }}
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # PR は検索で探す。検索への反映はマージより遅れることがある。間に合わなかった PR は、次の実行が拾う
+      - name: マージされた PR が検索に出るまで待つ
+        if: github.event_name == 'push'
+        run: sleep 60
+
+      - name: マージされた PR を数える
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # 1日動かない日があっても抜けないように、3日分を見る
+          DAYS: ${{ inputs.days || 3 }}
+          RESEND: ${{ inputs.resend || false }}
+          OUT: ${{ runner.temp }}/metrics
+        run: bash .github/scripts/record-metrics/collect-metrics.sh
+
+      - name: 数字のファイルを次のジョブに渡す
+        if: steps.collect.outputs.count != '0'
+        uses: actions/upload-artifact@v7
+        with:
+          name: metrics
+          path: ${{ runner.temp }}/metrics
+          if-no-files-found: error
+          retention-days: 7
+
+  send:
+    needs: collect
+    if: needs.collect.outputs.count != '0'
+    environment: langfuse
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 数字のファイルを受け取る
+        uses: actions/download-artifact@v8
+        with:
+          name: metrics
+          path: ${{ runner.temp }}/metrics
+
+      - name: Langfuse に送る
+        env:
+          LANGFUSE_BASE_URL: https://jp.cloud.langfuse.com
+          LANGFUSE_PROJECT_ID: ${{ vars.LANGFUSE_PROJECT_ID }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          TRANSCRIPT_PRIVATE_KEY: ${{ secrets.TRANSCRIPT_PRIVATE_KEY }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/record-metrics/send-metrics.sh "$RUNNER_TEMP/metrics"
+
+  save:
+    # Langfuse に送れた PR だけを記録済みにする。先に記録すると、送れなかった PR を次の実行が数えない
+    needs: [collect, send]
+    if: needs.collect.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # push するので、認証を残す。このジョブでは、main のスクリプトだけを動かす
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+
+      - name: 数字のファイルを受け取る
+        uses: actions/download-artifact@v8
+        with:
+          name: metrics
+          path: ${{ runner.temp }}/metrics
+
+      - name: metrics ブランチに残す
+        run: bash .github/scripts/record-metrics/save-metrics.sh "$RUNNER_TEMP/metrics"

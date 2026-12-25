@@ -1,0 +1,680 @@
+# PR に付いた指摘と、PR の CI の失敗を Claude が直し、1件ずつ返信する。
+#
+# 目的
+#   指摘のたびに人間が手元の Claude Code に頼むと、人間が作業の途中に入り続けることになる。
+#   指摘を書くだけで、直して返信するところまで進め、人間は結果の確認だけを行えるようにする。
+#   CI が失敗した PR も、人間がレビューする前に AI が直し、人間は CI が成功した版だけを見ればよいようにする。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/ai-fix.md）
+#
+#   きっかけ: レビューの送信（review-submitted.yml の成功）、持ち主が PR の会話欄に書いたコメント、PR の CI（ci.yml）の終了、
+#             または PR の番号を指定した手動の実行
+#     │
+#   [select]   直すか決める。権限は読み取りだけ
+#     1. リポジトリを取得する
+#     2. 返信していない指摘を集める。CI が失敗したときは、失敗したステップとログを集める … scripts/ai-fix/select-findings.sh
+#     3. Claude を動かす列を決める … scripts/claude-concurrency/choose-concurrency-group.sh
+#     4. 次のジョブに渡す
+#     │ 指摘のファイル、PR の番号と版。直さない PR では、PR に書く理由
+#   [notify-unsupported]  直さない PR に指摘が付いたときだけ、理由を PR のコメントに書く。権限は PR への書き込み。fix と同時に動くことはない
+#     1. 前に書いたコメントがあれば書き直し、なければ新しく書く
+#   [notify-ci]  CI の失敗を直さないとき（コードのせいではない失敗、上限に達した）だけ動く。権限は PR と Issue への書き込み。fix と同時に動くことはない
+#     1. 理由を PR のコメントに書く。前に書いたコメントがあれば書き直す
+#     2. ラベル「PR_AI対応不可」を付ける
+#   [fix]      Claude が直す。権限は読み取りだけ
+#     1. PR の版と、指摘のファイルを受け取る
+#     2. 文章の書き方の規約を、tech-writing スキルから読み込む
+#     3. 開発ツールを入れる     … actions/setup-toolchain/action.yml
+#     4. Claude が直す。ビルドとテストの成功を確かめさせる
+#        別の Claude が変更を確かめる（1回）  … .claude/agents/goldfish-review.md
+#     5. 使用量と、許可されなかった操作を記録する。使用量と使った道具は、暗号化したやり取りの文章と一緒に、評価の記録のためにファイルでも残す（record-metrics.yml が集める）
+#     6. 変更内容と返信をファイルにまとめる
+#     7. 成果物にトークンが含まれていないか調べる
+#     8. publish ジョブに渡す
+#     │ 変更内容と返信のファイルだけを渡す
+#   [publish]  GitHub に書き込む。Claude は動かさない
+#     1. GitHub App「kakehashi-ai」のトークンを作る
+#     2. main を取得し、ファイルを受け取る
+#     3. PR のブランチに push し、返信する      … scripts/ai-fix/apply-fix.sh
+#     │
+#   [notify-failure]  上のどれかが失敗したときだけ、PR に知らせる。権限は PR と Issue への書き込み
+#     CI の失敗を直していたときは、やり直し方を変えて案内し、ラベル「PR_AI対応不可」も付ける
+#
+#   [clear-ci-label]  select とは別に、CI が成功したときだけ動く。権限は PR と Issue への書き込み
+#     1. CI が成功した PR から、ラベル「PR_AI対応不可」を外す
+#
+# 前提
+#   - 直すのは、kakehashi-ai[bot] が作った PR だけ。Claude に変えさせないファイル（.github/workflows/ など。一覧は scripts/config-files/filter-config-files.sh）を変える PR は対象にしない
+#   - AI の指摘に自動で対応し続けることはない。自動のレビューが、1つの PR で2回までのため（ai-review.yml の MAX_REVIEWS）
+#   - CI の失敗を直すのは、1つの PR で2回まで（MAX_CI_FIXES）。コードを直せば治るステップの一覧は select-findings.sh の fixable_steps
+#   - ラベル「PR_AI対応不可」（CI_LABEL）は、.github/labels.yml に書く（sync-labels.yml が GitHub に作る）
+#   - シークレットは ai-implement.yml と同じものを使う（手順は docs/notes/github-actions.md）
+#   - claude-code-action の PR の信用の確認（restrict_untrusted_prs）は止め、select の確認だけで動かす（docs/adr/infra-0014-claude-trust-ai-prs.md）
+#   - Claude が同時に動く数は、ai-implement.yml と同じ変数 CLAUDE_MAX_PARALLEL で変える。指摘への対応どうしは、変数によらず1件ずつ動く
+#   - やり取りの文章は、リポジトリの変数 TRANSCRIPT_CERTIFICATE（暗号化する証明書）が未設定なら残さない（docs/notes/github-actions.md）
+
+name: PR - AI fix
+
+on:
+  workflow_run:
+    # CI は、失敗したら直し、成功したらラベルを外すために使う
+    workflows: [PR - Review submitted (trigger only), CI]
+    types: [completed]
+  # PR の会話欄のコメント。このイベントは main の版で動くので、review-submitted.yml のように中継しない
+  issue_comment:
+    types: [created]
+  # 自動で始まらなかったときや、失敗した後にやり直すとき
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "対象の PR の番号"
+        required: true
+        type: number
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+env:
+  # CI の失敗を AI が直さないときに、PR に付けるラベル
+  CI_LABEL: PR_AI対応不可
+
+# 同じ指摘に二重に対応しないように、集めるところから返信までを、1つずつ順番に動かす。
+# きっかけの情報からは PR の番号が分からないことがあり、PR ごとに分けると自動と手動の実行が重なるので、全体で1つの列にする
+concurrency:
+  group: ai-fix
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  select:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request_review' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.triggering_actor.login == github.repository_owner ||
+      github.event.workflow_run.triggering_actor.login == 'kakehashi-reviewer[bot]')) ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'CI' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.triggering_actor.login == github.repository_owner ||
+      github.event.workflow_run.triggering_actor.login == 'kakehashi-ai[bot]')) ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == github.repository_owner &&
+      !startsWith(github.event.comment.body, 'Claude Code からの返信です。'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # CI の失敗したステップとログを読む
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.select.outputs.go }}
+      pr: ${{ steps.select.outputs.pr }}
+      sha: ${{ steps.select.outputs.sha }}
+      branch: ${{ steps.select.outputs.branch }}
+      notice: ${{ steps.select.outputs.notice }}
+      ci_notice: ${{ steps.select.outputs.ci_notice }}
+      lane: ${{ steps.lane.outputs.lane }}
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 返信していない指摘を集める
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ inputs.pr_number || github.event.issue.number }}
+          # CI の失敗のときだけ値が入る
+          CI_RUN_ID: ${{ github.event.workflow_run.name == 'CI' && github.event.workflow_run.id || '' }}
+          CI_HEAD_SHA: ${{ github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_sha || '' }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.name == 'CI' && github.event.workflow_run.conclusion || '' }}
+          MAX_CI_FIXES: 2
+        run: bash .github/scripts/ai-fix/select-findings.sh
+
+      - name: Claude を動かす列を決める
+        id: lane
+        if: steps.select.outputs.go == 'true'
+        env:
+          CLAUDE_MAX_PARALLEL: ${{ vars.CLAUDE_MAX_PARALLEL }}
+          PR_NUMBER: ${{ steps.select.outputs.pr }}
+        run: |
+          lane=$(bash .github/scripts/claude-concurrency/choose-concurrency-group.sh "$PR_NUMBER")
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+
+      - name: 指摘を次のジョブに渡す
+        if: steps.select.outputs.go == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: findings
+          path: ${{ runner.temp }}/findings
+          if-no-files-found: error
+          retention-days: 7
+
+  # 自動では直さない PR に指摘が付いても、何も書かないと、人間には自動修正が動かなかったことが分からない。
+  # 指摘のたびに新しく書くと同じコメントが並ぶので、前のコメントを書き直す。
+  # GitHub Actions のトークンで書いたコメントは、ほかのワークフローを動かさないので、繰り返しにならない
+  notify-unsupported:
+    needs: select
+    if: needs.select.outputs.notice != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: 自動では直さない理由を、PR のコメントに書く
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          # 前のコメントを見つけるための名前。画面には表示されない
+          header: ai-fix-unsupported
+          # workflow_run で動くので、PR の番号を渡す
+          number: ${{ needs.select.outputs.pr }}
+          message: ${{ needs.select.outputs.notice }}
+
+  # CI の失敗を直さないときは、何も書かないと、人間には AI が直すのを待てばよいのかが分からない。
+  # ラベルも付け、PR の一覧から、人間が対応する PR を探せるようにする
+  notify-ci:
+    needs: select
+    if: needs.select.outputs.ci_notice != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: CI の失敗を直さない理由を、PR のコメントに書く
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          # 前のコメントを見つけるための名前。画面には表示されない
+          header: ai-fix-ci
+          number: ${{ needs.select.outputs.pr }}
+          message: ${{ needs.select.outputs.ci_notice }}
+
+      - name: ラベルを付ける
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.select.outputs.pr }}
+        run: gh pr edit "$PR_NUMBER" --add-label "$CI_LABEL"
+
+  # 人間が直して CI が成功したら、notify-ci が付けたラベルは要らない
+  clear-ci-label:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'CI' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: CI が成功した PR から、ラベルを外す
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # fork にも同じ名前のブランチを作れるので、このリポジトリのものだけを選ぶ
+          number=$(gh pr list --head "$HEAD_BRANCH" --state open --json number,isCrossRepository,labels \
+            | jq -r --arg label "$CI_LABEL" 'map(select((.isCrossRepository | not) and any(.labels[]; .name == $label)))[0].number // empty')
+          if [ -n "$number" ]; then gh pr edit "$number" --remove-label "$CI_LABEL"; fi
+
+  # Claude はこのジョブのトークンを読めるため、読み取り権限だけにする
+  fix:
+    needs: select
+    if: needs.select.outputs.go == 'true'
+    environment: ai-implement
+    # Claude の利用枠を使い切らないよう、自動実装と合わせて、同時に動く数を CLAUDE_MAX_PARALLEL 件までにする
+    # （決め方は scripts/claude-concurrency/choose-concurrency-group.sh）
+    concurrency:
+      group: ${{ needs.select.outputs.lane }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # .claude/settings.json と .claude/hooks/ を変える PR は対象にしていないので、この2つは main に入ったことのあるもの。
+      # CLAUDE.md、スキル、エージェントは PR の版を使う。スキルとエージェントの先頭に書いた許可と hook も、PR の版が効く（理由は docs/adr/infra-0020-ai-config-changes.md）
+      - name: PR の版を取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 指摘を受け取る
+        uses: actions/download-artifact@v8
+        with:
+          name: findings
+          path: .ai/review
+
+      # 返信は人間が読むので、手元と同じ規約で書かせる。スキルの全文は読ませず、往復を増やさない
+      - name: 文章の書き方の規約を読み込む
+        id: writing
+        run: |
+          rules=$(awk '/^## 必ず守ること/ { on = 1; next } /^## / { on = 0 } on && /^- /' .claude/skills/tech-writing/SKILL.md)
+          if [ -z "$rules" ]; then
+            echo "::error::.claude/skills/tech-writing/SKILL.md に「必ず守ること」の章が見つかりません。章の名前を変えたら、このステップも直してください"
+            exit 1
+          fi
+          printf 'rules<<RULES_END\n%s\nRULES_END\n' "$rules" >> "$GITHUB_OUTPUT"
+
+      # Claude がビルドとテストを確かめられるように、開発ツールを入れる。
+      # Claude が開発ツールのファイルを書き換えられるので、キャッシュには保存しない
+      - name: 開発ツールを入れる
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache: "false"
+
+      - name: Claude が指摘に対応する
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          # レビュー役の結果を待たせる（理由は ai-implement.yml の同じ設定）
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          # kakehashi-reviewer の指摘と、kakehashi-ai が push した版の CI の失敗でも動かす。
+          # CI の失敗では、始めた人が、その版を push した kakehashi-ai になる（kakehashi-backend#122）
+          allowed_bots: kakehashi-reviewer,kakehashi-ai
+          # PR の作成者の kakehashi-ai[bot] は App なので、action は書き込みの権限を確かめられず、PR を信用できないものとして扱う。
+          # そのままでは mise などのコマンドとファイルの書き換えが拒否され、指摘を直せない。
+          # 信用してよい PR かは select ジョブが確かめている（fork ではなく、kakehashi-ai が作り、Claude に変えさせないファイルを変えない PR だけ）。
+          # このリポジトリに push できるのは持ち主と App だけなので、同じリポジトリのブランチの版は信用する。
+          # 理由は docs/adr/infra-0014-claude-trust-ai-prs.md
+          restrict_untrusted_prs: "false"
+          prompt: |
+            あなたはこのリポジトリの開発者です。PR に付いた指摘を確かめ、正しいものを直してください。今のフォルダには、その PR の版があります。
+
+            ## 読むもの
+            - .ai/review/issue.md: 対応する指摘と、PR の説明。場所が「CI の失敗」のものは、CI で失敗したステップと、そのログの最後の部分。「人間」はリポジトリの持ち主、「AI レビュー」はレビュー役の AI、「返信」は前のあなたの返信。場所が「PR のコメント」のものは、PR の会話欄に人間が書いたもので、頼みごと、質問、連絡のどれもある。最後の「持ち主がこの PR で頼んだこと」は、前に対応したものも含む、持ち主の頼みの一覧
+            - CLAUDE.md と、その中で案内されている docs/rules/ のうち、変更するファイルに当てはまるルール
+
+            ## 指摘ごとに行うこと
+            1. 指摘された場所と、関係するファイルを読み、指摘が正しいか自分で確かめる。
+            2. 次のどれかに決める。
+               - fixed: 正しいので直した。すでに直っていたときも、これにする
+               - declined: 指摘が間違っている、または、この PR の目的から外れるので直さない。「人間」の指摘は、事実と違うときだけこれにしてよい
+               - question: 直し方が複数あり、人間の決定が必要。推測で直さない
+               - replied: ファイルを変えずに、「人間」の質問に答えた、または連絡（お礼や、マージしたことなど）に返事をした。連絡への返事は1文にする
+               「AI レビュー」の指摘が、「持ち主がこの PR で頼んだこと」で入れた変更を取り消すか変えるものなら、直さずに question にする。どちらを優先するかは持ち主が決める
+            3. CI の失敗は、失敗の原因になったコードか文書を直す。テストを消したり、テストで確かめる内容を弱めたりして通さない。テストの方が誤っていると判断したときは、理由を返信に書く。
+            4. 直すときは、指摘された問題だけを直す。指摘に「変える場所」と「完了の条件」があれば、それを作業の範囲と終わりの基準にし、条件をすべて満たしたか確かめる。違うやり方や、ほかの場所の変更が必要なときは、理由を返信に書く。同じ問題がほかの場所にもあれば、そこも直す。頼まれていない改善はしない。指摘が間違っているときは declined にし、近くで別の問題を見つけても、直さずに返信に書く。
+
+            ## 守ること
+            - 作業はファイルの作成と編集だけにする。git commit、git push、gh は、後続のジョブが行うので実行しない。
+            - ワークフロー（.github/workflows/）など、変更してはいけないファイルがある。変更を終えたら `git add -N . && git diff --name-only HEAD | bash .github/scripts/config-files/filter-config-files.sh human-only` を実行し、何も出ないことを確かめる。出たファイルは元に戻し、その指摘は question にして、理由を書く。1つでも含まれていると、すべての変更が push されない。
+            - 設定（.github/、.claude/、.githooks/、.devcontainer/、CLAUDE.md、mise.toml）は、指摘がその設定についてのものであるときだけ変更する。CI の失敗を直すときは、1つも変更しない。必要なら question にして、理由を書く。
+            - .ai/followups/ と .ai/summary.md は作らない。範囲外のバグを見つけたら、関係する指摘の返信に書く。
+            - ファイルを変更したら、レビューの前に `mise run build` を実行し、ビルドとテストが成功することを確かめる。失敗を直せないときは、関係する指摘の返信に理由を書く。
+            - ファイルを変更したら、終える前に、次の「レビュー」を行う。変更していなければ行わない。
+
+            ## レビュー
+            1. `git add -N . && git diff HEAD > .ai/review/changes.diff` で、差分をファイルに書く。
+            2. goldfish-review エージェントを1回だけ呼び出す。渡す指示は「`.ai/review/issue.md` と `.ai/review/changes.diff` をレビューしてください」だけにする。結果が返るまで待つ。
+            3. 報告された問題を自分でも確かめ、正しく、指摘への対応に関わるものだけを直す。2回目は行わない。
+
+            ## 文章の書き方
+            commit_message と返信の body は人間が読みます。次の規約に従って書きます（.claude/skills/tech-writing/SKILL.md の「必ず守ること」）。
+            ${{ steps.writing.outputs.rules }}
+
+            ## 返す形
+            - commit_type: コミットメッセージの種類（docs/rules/commit-message.md の表の語）
+            - commit_message: 何をどう変えたかを、日本語の1文で。種類は付けない。変更がなければ空にする
+            - replies: すべての指摘に1件ずつ。id は指摘の番号、action は上の fixed、declined、question、replied
+              - body: 指摘した人への返信。事情を知らない人にも分かる日本語で、5文以内で書く。fixed は何をどう変えたか、declined は直さない理由、question は決めてほしいことと選択肢、replied は質問への答えか、連絡への返事。「対応しました」とコミットの番号は、後続のジョブが付けるので書かない
+          # allowed_bots を指定すると、action は auto mode を使わず、許可の一覧にある操作しか通さない。
+          # .claude/settings.json の許可があっても、ファイルの書き換えと ls が拒否された（kakehashi-backend#71、2026-12-22）ので、自動実装と同じ auto mode を指定する。
+          # 理由は docs/adr/infra-0016-claude-permission-mode-auto.md
+          claude_args: |
+            --model claude-opus-5-6
+            --max-turns 60
+            --permission-mode auto
+            --disallowedTools "Bash(git commit:*),Bash(git push:*),Bash(gh:*),Edit(./.github/workflows/**),Write(./.github/workflows/**),Edit(./.github/actions/**),Write(./.github/actions/**),Edit(./.claude/settings*.json),Write(./.claude/settings*.json),Edit(./.claude/hooks/**),Write(./.claude/hooks/**)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["commit_type","commit_message","replies"],"properties":{"commit_type":{"enum":["feat","fix","refactor","test","docs","ci","build","chore"]},"commit_message":{"type":"string"},"replies":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","action","body"],"properties":{"id":{"type":"integer"},"action":{"enum":["fixed","declined","question","replied"]},"body":{"type":"string"}}}}}}'
+
+      # 上限やモデルを見直す材料にする。誰でも見られるので、数字だけを書く。
+      # 許可されなかった操作は、原因を調べられるように、ツールの名前と対象のファイルだけを書く。
+      # コマンドの中身と書き込む内容は、トークンなどが混ざるおそれがあるので書かない。コマンドは、名前の形をした最初の単語だけを書く。
+      # パスと名前にも、Claude がトークンを入れられるので、下の「成果物にトークンが含まれていないか調べる」と同じ方法で調べ、見つかれば表を書かない
+      - name: 使用量と、許可されなかった操作を記録する
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          jq -r '
+            (map(select(.type == "result")) | last) as $result
+            | "| 項目 | 値 |", "| --- | --- |",
+              "| やり取りの回数（上限 60） | \($result.num_turns | tonumber) |",
+              "| API の料金に換算した使用量（実際の請求ではない） | $\($result.total_cost_usd | tonumber) |",
+              "| 許可されなかった操作 | \($result.permission_denials // [] | length) 件 |"
+          ' "$EXECUTION_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+          denials="$RUNNER_TEMP/denials.md"
+          jq -r --arg workspace "$GITHUB_WORKSPACE/" '
+            (map(select(.type == "result")) | last | .permission_denials // []) as $denials
+            | if ($denials | length) == 0 then empty else
+                "", "| 許可されなかったツール | 対象 |", "| --- | --- |",
+                ($denials[] | (.tool_input // {}) as $input | "| \(.tool_name | tostring) | \(
+                  if ($input.file_path | type) == "string" then "`\($input.file_path | ltrimstr($workspace))`"
+                  elif ($input.command | type) == "string" then
+                    ($input.command | split(" ")[0]) as $name
+                    | if ($name | test("^[A-Za-z0-9._/-]+$")) then "コマンド `\($name)`" else "コマンド（名前の形ではないので書かない）" end
+                  else "（書かない）" end
+                ) |")
+              end
+          ' "$EXECUTION_FILE" > "$denials"
+
+          # トークンそのもの、base64 に変えたもの、トークンの形をした文字列を探す。トークンが空なら調べられないので書かない
+          found=false
+          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            found=true
+          else
+            for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+              encoded=$(printf '%s' "$token" | base64 -w0)
+              if grep -qF -e "$token" -e "$encoded" "$denials"; then found=true; fi
+            done
+            if grep -qE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$denials"; then found=true; fi
+          fi
+          if [ "$found" = true ]; then
+            printf '\n許可されなかった操作の表は、トークンを含むおそれがあるため書きません。\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$denials" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # 数字と決まった語だけを書く。実行の記録には Claude が読んだ内容も入っているので、そのままでは残さない。
+      # 作業フォルダのファイルは Claude が書き換えられるので、この式は .github/scripts/ に出さず、4つのワークフローに同じものを書く
+      - name: 使用量を、評価の記録のためにファイルに書く
+        id: usage
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq '
+            # 一覧にない名前は other にする。Claude が決められる文字を、そのまま残さないため
+            def known($names): . as $name | if any($names[]; . == $name) then $name else "other" end;
+            def time: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$") then . else null end;
+            (map(select(.type == "result")) | last) as $result
+            | ([$result.permission_denials[]?.tool_use_id | strings | {key: ., value: true}] | from_entries) as $denied
+            | ([.[] | select(.type == "user") | (.timestamp | time) as $at | .message.content[]? | objects
+                | select(.type == "tool_result" and (.tool_use_id | type) == "string")
+                | {key: .tool_use_id, value: {at: $at, error: (.is_error == true)}}] | from_entries) as $results
+            | [.[] | select(.type == "assistant") | (.timestamp | time) as $at | .parent_tool_use_id as $caller
+                | .message.content[]? | objects | select(.type == "tool_use" and (.id | type) == "string")
+                | {
+                    id, caller: $caller,
+                    name: (.name | known(["Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "Skill", "StructuredOutput", "Task", "TodoWrite", "WebFetch", "WebSearch", "Write"])),
+                    command: (if .name == "Bash" then (.input.command? // "" | tostring | [scan("[^\\s]+")][0] // "" | split("/") | last // ""
+                      | known(["actionlint", "awk", "bash", "cat", "cd", "cp", "curl", "diff", "echo", "find", "gh", "git", "grep", "head", "jq", "ls", "mise", "mkdir", "mv", "node", "perl", "pnpm", "python3", "rm", "sed", "shellcheck", "sort", "tail", "wc"])) else null end),
+                    # 呼び出した別の Claude の種類
+                    agent: (if .name == "Agent" or .name == "Task" then .input.subagent_type? // "general-purpose" | known(["Explore", "Plan", "general-purpose", "goldfish-review"]) else null end),
+                    subagent: ($caller != null),
+                    status: (if $denied[.id] then "denied" elif $results[.id] == null then "unknown" elif $results[.id].error then "error" else "ok" end),
+                    started_at: $at,
+                    ended_at: $results[.id].at
+                  }][:300]
+            # 別の Claude が使った道具には、その Claude を呼び出した道具の番号（この一覧の何番目か。0 から）を付ける
+            | map(.id) as $ids
+            | map(.caller as $caller | del(.id, .caller) + {parent: ($ids | index($caller))}) as $tools
+            | {
+            workflow: "ai-fix",
+            finished_at: (now | todate),
+            run_id: (env.GITHUB_RUN_ID | tonumber),
+            version: env.GITHUB_SHA,
+            turns: ($result.num_turns | tonumber),
+            cost_usd: ($result.total_cost_usd | tonumber),
+            duration_ms: ($result.duration_ms | tonumber),
+            models: [$result.modelUsage // {} | keys[] | select(test("^claude-[a-z]+-[0-9]{1,2}(-[0-9]{1,8}){0,2}$"))],
+            tools: $tools
+          }' "$EXECUTION_FILE" > "$RUNNER_TEMP/usage.json"
+
+      # 文章も Langfuse で読めるように、プロンプト、返答、コマンドの全文を足す。ファイルを読んだ結果と、コマンドの出力は入れない。
+      # 成果物は誰でも取れるので、暗号化する。ここに置くのは閉めるための証明書だけで、開ける鍵は record-metrics.yml の send ジョブだけが使える
+      - name: やり取りの文章を暗号化して、使用量のファイルに足す
+        if: ${{ !cancelled() && steps.usage.outcome == 'success' && vars.TRANSCRIPT_CERTIFICATE != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          CERTIFICATE: ${{ vars.TRANSCRIPT_CERTIFICATE }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          prompt="$RUNNER_TEMP/claude-prompts/claude-prompt.txt"
+          [ -f "$prompt" ] || prompt=/dev/null
+          # inputs は、上の tools と同じ順に並べる
+          jq --rawfile prompt "$prompt" '
+            [.[] | select(.type == "assistant") | . as $message | .message.content[]? | objects
+              | . + {at: $message.timestamp, subagent: ($message.parent_tool_use_id != null), caller: $message.parent_tool_use_id}] as $blocks
+            | [$blocks[] | select(.type == "tool_use" and (.id | type) == "string")][:300] as $calls
+            | ($calls | map(.id)) as $ids
+            # 別の Claude が、呼び出した Claude に返した文章。ほかの道具の結果は、ファイルの中身などが入るので残さない
+            | ([.[] | select(.type == "user") | .message.content[]? | objects | select(.type == "tool_result" and (.tool_use_id | type) == "string")
+                | {key: .tool_use_id, value: (.content | if type == "array" then [.[] | objects | .text? | strings] | join("\n") elif type == "string" then . else "" end)}] | from_entries) as $answers
+            | (map(select(.type == "result")) | last) as $result
+            | {
+                prompt: $prompt[:100000],
+                output: (if $result.structured_output then ($result.structured_output | tojson) else ($result.result // "" | tostring) end)[:20000],
+                inputs: [$calls[] | .input | if type == "object" then
+                    with_entries(select((.key | IN("command", "file_path", "path", "pattern", "prompt", "skill")) and (.value | type) == "string") | .value |= .[:5000])
+                  else {} end],
+                answers: [$calls[] | if .name == "Agent" or .name == "Task" then $answers[.id] // "" | .[:20000] else null end],
+                replies: [$blocks[] | select(.type == "text" and (.text | type) == "string") | .caller as $caller | {at, subagent, parent: ($ids | index($caller)), text: .text[:20000]}][:300]
+              }' "$EXECUTION_FILE" > "$work/transcript.json"
+
+          # 秘密の値が混ざっていれば、文章は残さない。下の「トークンが含まれていないか調べる」と同じ方法で調べる
+          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::warning::トークンが空で調べられないため、文章は残しません"
+            exit 0
+          fi
+          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+            printf '%s\n' "$token"
+            printf '%s' "$token" | base64 -w0
+            echo
+          done > "$work/patterns"
+          for option in tokens shapes; do
+            status=0
+            if [ "$option" = tokens ]; then
+              grep -qa -F -f "$work/patterns" "$work/transcript.json" || status=$?
+            else
+              grep -qaE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$work/transcript.json" || status=$?
+            fi
+            # 見つからなかったとき（終了コードが 1）だけ先へ進む
+            if [ "$status" -ne 1 ]; then
+              echo "::warning::トークンや秘密鍵のような文字列があるか、調べられなかったため、文章は残しません"
+              exit 0
+            fi
+          done
+
+          printf '%s\n' "$CERTIFICATE" > "$work/certificate.pem"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$work/transcript.json" -out "$work/transcript.cms" "$work/certificate.pem"
+          base64 -w0 "$work/transcript.cms" > "$work/transcript.txt"
+          jq --rawfile transcript "$work/transcript.txt" '. + {transcript: $transcript}' "$RUNNER_TEMP/usage.json" > "$work/usage.json"
+          mv "$work/usage.json" "$RUNNER_TEMP/usage.json"
+
+      # 評価の記録（record-metrics.yml）が、名前の番号で PR と結び付ける
+      - name: 使用量のファイルを残す
+        if: ${{ !cancelled() && steps.usage.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: usage-pr-${{ needs.select.outputs.pr }}
+          path: ${{ runner.temp }}/usage.json
+          retention-days: 30
+
+      - name: 変更内容と返信をファイルにまとめる
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          HEAD_SHA: ${{ needs.select.outputs.sha }}
+        run: |
+          out="$RUNNER_TEMP/handoff"
+          mkdir -p "$out"
+          if ! jq -e '(.commit_type | type) == "string" and (.commit_message | type) == "string" and (.replies | type) == "array"' <<< "$RESULT" > /dev/null; then
+            echo "::error::Claude が返信を返さずに終わったため、中止しました"
+            exit 1
+          fi
+          printf '%s\n' "$RESULT" > "$out/result.json"
+          rm -rf .ai
+          git add -A
+          git diff --cached --binary --no-ext-diff --no-textconv "$HEAD_SHA" > "$out/changes.patch"
+
+      # 成果物は他人も見られ、ログと違って自動では伏せ字にならない。保存する前に調べて、含まれていれば止める
+      # 作業フォルダのファイルは Claude が書き換えられるので、この検査は .github/scripts/ に出さず、ここに書く。
+      # ai-implement.yml と同じ内容にする（違っていれば test-ai-fix.sh が失敗する）
+      - name: 成果物にトークンが含まれていないか調べる
+        env:
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/handoff"
+
+          # シンボリックリンクは拒否する。下の検索はリンク先を調べないが、保存するときはリンク先の中身が読まれるため
+          if [ -n "$(find "$out" ! -type f ! -type d)" ]; then
+            echo "::error::成果物に、通常のファイルではないもの（シンボリックリンクなど）が含まれているため、中止しました"
+            exit 1
+          fi
+
+          # 変更したファイルそのものも調べる（patch の中のバイナリは圧縮されていて検索できない）
+          mkdir -p "$RUNNER_TEMP/scan"
+          git checkout-index -a --prefix="$RUNNER_TEMP/scan/"
+
+          # トークンそのものと、base64 に変換したものを探す
+          patterns="$RUNNER_TEMP/patterns.txt"
+          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::error::トークンが空のため、調べられません"
+            exit 1
+          fi
+          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+            printf '%s\n' "$token"
+            printf '%s' "$token" | base64 -w0
+            echo
+          done > "$patterns"
+
+          # ファイル名も調べる（成果物をダウンロードした人に見えるため）
+          names="$RUNNER_TEMP/names.txt"
+          find "$out" > "$names"
+
+          # 見つからなかったとき（grep の終了コードが 1）だけ先へ進む。読み取りに失敗したとき（2 以上）も止める
+          stop_if_found() {
+            local message="$1" status=0
+            shift
+            grep -rqa "$@" || status=$?
+            if [ "$status" -eq 0 ]; then
+              echo "::error::${message}"
+              exit 1
+            elif [ "$status" -ne 1 ]; then
+              echo "::error::成果物を調べられなかったため、中止しました"
+              exit 1
+            fi
+          }
+
+          stop_if_found "成果物にトークンが含まれているため、中止しました。トークンを無効にして作り直してください" \
+            -F -f "$patterns" "$out" "$RUNNER_TEMP/scan" "$names"
+
+          # ほかのトークンや秘密鍵も、形で探す（publish の検査と同じ形。保存すると公開されるので、ここでも調べる）
+          stop_if_found "成果物に、トークンや秘密鍵のような文字列が含まれているため、中止しました" \
+            -E 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+            "$out" "$RUNNER_TEMP/scan" "$names"
+
+      - name: publish ジョブに渡す
+        uses: actions/upload-artifact@v7
+        with:
+          name: handoff
+          path: ${{ runner.temp }}/handoff
+          if-no-files-found: error
+          retention-days: 7
+
+  # push と返信を行うジョブ。書き込み権限を持つので、Claude は動かさない
+  publish:
+    needs: [select, fix]
+    environment: ai-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 書き込みは GitHub App のトークンで行うので、標準のトークンには権限を付けない
+    permissions: {}
+    steps:
+      - name: GitHub App のトークンを作る
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23liLuDGE0OQY8NFHG # kakehashi-ai（秘密ではない）
+          private-key: ${{ secrets.KAKEHASHI_AI_PRIVATE_KEY }}
+          permission-contents: write        # PR のブランチへの push
+          permission-pull-requests: write   # 返信
+          permission-issues: write          # CI の失敗を直せなかったときに、ラベルを付ける
+
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          # App のトークンで push すると、PR の CI が起動する（標準のトークンでは起動しない）
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 1
+
+      # 返信の宛先は、Claude が動いたジョブを通さずに受け取る
+      - name: 指摘を受け取る
+        uses: actions/download-artifact@v8
+        with:
+          name: findings
+          path: ${{ runner.temp }}/findings
+
+      - name: 変更内容と返信を受け取る
+        uses: actions/download-artifact@v8
+        with:
+          name: handoff
+          path: ${{ runner.temp }}/handoff
+
+      - name: PR のブランチに push し、返信する
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.select.outputs.pr }}
+          HEAD_SHA: ${{ needs.select.outputs.sha }}
+          HEAD_BRANCH: ${{ needs.select.outputs.branch }}
+        run: bash .github/scripts/ai-fix/apply-fix.sh
+
+  # 対応が止まったことに、人間が気づけるようにする
+  notify-failure:
+    needs: [select, fix, publish]
+    if: failure() && needs.select.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: 失敗を PR に知らせる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.select.outputs.pr }}
+          # 手動の実行（Run workflow）では、CI の失敗ではなく指摘を集めるので、CI の失敗はやり直せない
+          FROM_CI: ${{ github.event.workflow_run.name == 'CI' }}
+        run: |
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$FROM_CI" = true ]; then
+            gh pr comment "$PR_NUMBER" --body "CI の失敗の自動の修正に失敗しました。やり直すときは、実行ログの「Re-run all jobs」を押すか、手元の Claude Code に頼んでください。「Run workflow」では、CI の失敗は直りません。実行ログ: $run_url"
+            gh pr edit "$PR_NUMBER" --add-label "$CI_LABEL"
+          else
+            gh pr comment "$PR_NUMBER" --body "指摘への自動の対応に失敗しました。やり直すときは、Actions の「PR - AI fix」の「Run workflow」で PR の番号を指定するか、手元の Claude Code に頼んでください。実行ログ: $run_url"
+          fi

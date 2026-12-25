@@ -1,0 +1,36 @@
+name: AI に作業を依頼する
+description: 登録した後に「Issue_Workflows実行依頼」ラベルを付けると、Claude Code が成果物を作って PR を出します
+title: "[AI] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目的
+      description: 何のために、何を作りたいか
+      placeholder: 例）README にセットアップ手順を追記したい
+    validations:
+      required: true
+  - type: textarea
+    id: deliverables
+    attributes:
+      label: 作るもの・変更するもの
+      description: ファイル名や場所が決まっていれば書く
+      placeholder: 例）docs/setup.md を新規作成し、README からリンクする
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 完了の条件
+      description: どうなっていれば完了か。箇条書きで
+      placeholder: |
+        - docs/setup.md に手順が 1〜5 の番号付きで書かれている
+        - README の「はじめに」から docs/setup.md へリンクしている
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: やらないこと
+      description: 触ってほしくないファイルや範囲
+      placeholder: 例）既存のコードは変更しない

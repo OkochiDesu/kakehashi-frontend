@@ -1,0 +1,519 @@
+# PR - Conflict scan から解消を頼まれた PR に、Claude が main を取り込んで競合を解消し、kakehashi-ai が push する。
+#
+# 目的
+#   main が進むと、PR が競合してマージできなくなる。人間が気づいて手元で解消するまで、軽い変更でも止まったままになる。
+#   AI が作った PR は、人間がレビューする前に AI が解消し、人間はマージできる版だけを見ればよいようにする。
+#   競合を見つける処理（pr-conflict-scan.yml）とは、イベント（repository_dispatch）だけでつなぐ。
+#   claude-code-action は main への push をきっかけにした実行に対応していないが、repository_dispatch には対応している。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/conflict.md）
+#
+#   きっかけ: イベント ai-resolve-conflict（pr-conflict-scan.yml が PR ごとに送る）
+#     │
+#   [prepare]  イベントの中身を確かめ、Claude を動かす列を決める。権限は読み取りだけ
+#     1. リポジトリ（main）を取得する
+#     2. イベントの中身を確かめ、列を決める … scripts/claude-concurrency/choose-concurrency-group.sh
+#        PR が閉じたか、イベントの版より進んでいれば、後のジョブを動かさずに終える
+#     │ PR の番号、版、ブランチ、取り込む main の版、列
+#   [resolve]  Claude が競合を解消する。権限は読み取りだけ
+#     1. PR の版を取得する
+#     2. main を取り込み、競合したファイルを調べる
+#     3. 文章の書き方の規約を、tech-writing スキルから読み込む
+#     4. 開発ツールを入れる     … actions/setup-toolchain/action.yml
+#     5. Claude が競合を解消する。ビルドとテストの成功を確かめさせる
+#     6. 使用量を記録する。使用量と使った道具は、暗号化したやり取りの文章と一緒に、評価の記録のためにファイルでも残す（record-metrics.yml が集める）
+#     7. 解消した結果をファイルにまとめる。競合していない設定を Claude が変えていれば、解消できなかったことにする
+#     8. 成果物にトークンが含まれていないか調べる
+#     9. publish ジョブに渡す
+#     │ 解消した結果のファイルだけを渡す
+#   [publish]  GitHub に書き込む。Claude は動かさない。resolve が失敗しても動く
+#     1. GitHub App「kakehashi-ai」のトークンを作る
+#     2. main を取得し、ファイルを受け取る
+#     3. main を取り込むコミットを push し、PR に知らせる … scripts/ai-resolve-conflict/apply-merge.sh
+#        解消できなかったときは、ラベル「PR_競合あり」を付け、理由を書く
+#
+# 前提
+#   - どの PR を解消させるかは、pr-conflict-scan.yml が決める。ここでは選び直さない。
+#     受け付けるのは、このリポジトリのワークフローが標準のトークンで送ったイベント（送った人が github-actions[bot]）だけ
+#   - イベントの名前（ai-resolve-conflict）と中身（pr、sha、branch、main）は、pr-conflict-scan.yml と同じにする
+#     （食い違いは scripts/pr-conflict-scan/tests/test-pr-conflict-scan.sh が見つける）
+#   - repository_dispatch は main の版のワークフローで動く
+#   - kakehashi-ai には workflows の権限がないので、取り込む main に .github/workflows/ の変更があると、push が拒否されることがある。
+#     そのときも、ラベルを付けて知らせる
+#   - ラベル「PR_競合あり」（LABEL）は、.github/labels.yml に書く（sync-labels.yml が GitHub に作る）。pr-conflict-scan.yml と同じ値にする
+#   - シークレットは ai-implement.yml と同じものを使う（手順は docs/notes/github-actions.md）
+#   - Claude が同時に動く数は、ai-implement.yml と同じ変数 CLAUDE_MAX_PARALLEL で変える。列は prepare ジョブが決める
+#   - やり取りの文章は、リポジトリの変数 TRANSCRIPT_CERTIFICATE（暗号化する証明書）が未設定なら残さない（docs/notes/github-actions.md）
+
+name: PR - Conflict resolve (AI)
+
+on:
+  repository_dispatch:
+    types: [ai-resolve-conflict]
+
+# 権限はジョブごとに、必要な分だけ付ける
+permissions: {}
+
+env:
+  # 解消できなかったときに、PR に付けるラベル
+  LABEL: PR_競合あり
+
+# 同じ PR を二重に解消しないように、PR ごとに1つずつ順番に動かす。
+# 順番を待つ間に PR か main が進んでいれば、publish が古い版を push せずに止まる
+concurrency:
+  group: ai-resolve-conflict-${{ github.event.client_payload.pr }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  prepare:
+    if: github.event.sender.login == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # PR の今の版を読む
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.read.outputs.skip }}
+      pr: ${{ steps.read.outputs.pr }}
+      sha: ${{ steps.read.outputs.sha }}
+      branch: ${{ steps.read.outputs.branch }}
+      main: ${{ steps.read.outputs.main }}
+      lane: ${{ steps.read.outputs.lane }}
+    steps:
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      # 後のジョブは、この値で版を取り出し、push する。形の違う値で、別のものを指さないように確かめる
+      - name: イベントの中身を確かめ、列を決める
+        id: read
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          CLAUDE_MAX_PARALLEL: ${{ vars.CLAUDE_MAX_PARALLEL }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! jq -e '(.pr | type) == "number" and .pr > 0 and (.pr | floor) == .pr
+            and (.sha | type) == "string" and (.sha | test("^[0-9a-f]{40}$"))
+            and (.main | type) == "string" and (.main | test("^[0-9a-f]{40}$"))
+            and (.branch | type) == "string" and (.branch | test("^[A-Za-z0-9._/-]+$"))' <<< "$PAYLOAD" > /dev/null; then
+            echo "::error::イベントの中身の形が違います。pr（番号）、sha と main（40文字の版）、branch（ブランチの名前）が要ります"
+            exit 1
+          fi
+          pr=$(jq -r .pr <<< "$PAYLOAD")
+          # 同じ PR への依頼は順番に動くので、待つ間に前の実行が push していることがある。
+          # 古い版のまま Claude を動かすと、publish で止まるだけで利用枠を使うので、ここで終える
+          now=$(gh pr view "$pr" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')
+          if [ "$now" != "OPEN $(jq -r .sha <<< "$PAYLOAD")" ]; then
+            echo "::notice::#${pr} は閉じたか、依頼の後に新しい版が push されました（今: ${now}）。新しい版は、次の確認で調べ直します"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          lane=$(bash .github/scripts/claude-concurrency/choose-concurrency-group.sh "$pr")
+          {
+            echo "pr=$pr"
+            jq -r '"sha=\(.sha)", "branch=\(.branch)", "main=\(.main)"' <<< "$PAYLOAD"
+            echo "lane=$lane"
+          } >> "$GITHUB_OUTPUT"
+
+  # Claude はこのジョブのトークンを読めるため、読み取り権限だけにする
+  resolve:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    environment: ai-implement
+    # Claude の利用枠を使い切らないよう、自動実装と合わせて、同時に動く数を CLAUDE_MAX_PARALLEL 件までにする
+    # （列は prepare ジョブが scripts/claude-concurrency/choose-concurrency-group.sh で決める）
+    concurrency:
+      group: ${{ needs.prepare.outputs.lane }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # .claude/settings.json と .claude/hooks/ を変える PR は対象にしていないので、この2つは main に入ったことのあるもの。
+      # CLAUDE.md、スキル、エージェントは PR の版を使う。スキルとエージェントの先頭に書いた許可と hook も、PR の版が効く（理由は docs/adr/infra-0020-ai-config-changes.md）
+      - name: PR の版を取得する
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          # 共通の祖先を探して取り込むので、履歴をすべて取る
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: main を取り込み、競合したファイルを調べる
+        id: merge
+        env:
+          MAIN_SHA: ${{ needs.prepare.outputs.main }}
+        run: |
+          git fetch -q --no-tags origin "$MAIN_SHA"
+          # 競合すると終了コードが 0 以外になるので、結果は MERGE_HEAD と競合したファイルの一覧で確かめる
+          git -c user.name=ai -c user.email=ai@localhost merge --no-commit --no-ff "$MAIN_SHA" || true
+          if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+            echo "::error::main を取り込めませんでした"
+            exit 1
+          fi
+          git -c core.quotePath=false diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+          if [ -s "$RUNNER_TEMP/conflicts.txt" ]; then
+            mkdir -p .ai/conflict
+            cp "$RUNNER_TEMP/conflicts.txt" .ai/conflict/files.txt
+          else
+            # GitHub の計算の後に、PR か main が変わったとき
+            echo "::notice::競合はありませんでした。main を取り込むだけにします"
+            echo "none=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 説明は人間が読むので、手元と同じ規約で書かせる。スキルの全文は読ませず、往復を増やさない
+      - name: 文章の書き方の規約を読み込む
+        id: writing
+        if: steps.merge.outputs.none != 'true'
+        run: |
+          rules=$(awk '/^## 必ず守ること/ { on = 1; next } /^## / { on = 0 } on && /^- /' .claude/skills/tech-writing/SKILL.md)
+          if [ -z "$rules" ]; then
+            echo "::error::.claude/skills/tech-writing/SKILL.md に「必ず守ること」の章が見つかりません。章の名前を変えたら、このステップも直してください"
+            exit 1
+          fi
+          printf 'rules<<RULES_END\n%s\nRULES_END\n' "$rules" >> "$GITHUB_OUTPUT"
+
+      # Claude がビルドとテストを確かめられるように、開発ツールを入れる。
+      # Claude が開発ツールのファイルを書き換えられるので、キャッシュには保存しない
+      - name: 開発ツールを入れる
+        if: steps.merge.outputs.none != 'true'
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache: "false"
+
+      - name: Claude が競合を解消する
+        id: claude
+        if: steps.merge.outputs.none != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          # イベントは pr-conflict-scan.yml が標準のトークンで送るので、実行した人は github-actions[bot] になる。
+          # action は、人間か、ここに書いた bot が始めた実行でなければ止まる
+          allowed_bots: github-actions
+          prompt: |
+            あなたはこのリポジトリの開発者です。PR のブランチに main を取り込んだところ、競合が起きました。競合を解消してください。今のフォルダは、取り込みの途中の状態です。
+
+            ## 読むもの
+            - .ai/conflict/files.txt: 競合したファイルの一覧
+            - PR 側の変更: `git log -p MERGE_HEAD..HEAD -- <ファイル>`。main 側の変更: `git log -p HEAD..MERGE_HEAD -- <ファイル>`
+            - CLAUDE.md と、その中で案内されている docs/rules/ のうち、競合したファイルに当てはまるルール
+
+            ## 行うこと
+            1. 競合したファイルごとに、PR 側と main 側の変更の目的を、それぞれのコミットと差分から確かめる。
+            2. 両方の目的が保たれるように、競合の印（<<<<<<<、=======、>>>>>>>）のある部分を書き直す。どちらかの変更を黙って捨てない。
+            3. 競合したファイルのほかは変えない。ただし、両方の変更を合わせた結果、ビルドやテストが通らなくなったときは、その原因の箇所だけ直してよい。
+            4. `mise run build` を実行し、ビルドとテストが成功することを確かめる。
+            5. 両方の目的を保つ書き方を決められないとき（同じ箇所を、互いに反する目的で変えている）は、推測で選ばず、resolved を false にして理由を書く。
+
+            ## 守ること
+            - 作業はファイルの編集だけにする。git add、git commit、git merge、git checkout、git restore、git reset、git push、gh は、後続のジョブが行うか、取り込みの状態を壊すので実行しない。
+            - 設定（.github/、.claude/、.githooks/、.devcontainer/、CLAUDE.md、mise.toml）は、競合したファイルだけを変更する。ほかの設定の変更が必要なら resolved を false にして、理由を書く。
+            - .ai/followups/ と .ai/summary.md は作らない。
+
+            ## 文章の書き方
+            summary は人間が読みます。次の規約に従って書きます（.claude/skills/tech-writing/SKILL.md の「必ず守ること」）。
+            ${{ steps.writing.outputs.rules }}
+
+            ## 返す形
+            - resolved: すべての競合を解消し、ビルドとテストが成功したら true。そうでなければ false
+            - summary: 事情を知らない人にも分かる日本語で、5文以内で書く。true のときは、ファイルごとに、両方の変更をどう合わせたか。false のときは、解消できなかった理由と、人間が決めること
+          # allowed_bots を指定すると、action は auto mode を使わず、許可の一覧にある操作しか通さない。
+          # 自動修正では、.claude/settings.json の許可があっても、ファイルの書き換えと ls が拒否された。同じ理由で、自動実装と同じ auto mode を指定する。
+          # 理由は docs/adr/infra-0016-claude-permission-mode-auto.md
+          claude_args: |
+            --model claude-opus-5-6
+            --max-turns 60
+            --permission-mode auto
+            --disallowedTools "Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git checkout:*),Bash(git restore:*),Bash(git reset:*),Bash(git push:*),Bash(gh:*),Edit(./.github/workflows/**),Write(./.github/workflows/**),Edit(./.github/actions/**),Write(./.github/actions/**),Edit(./.claude/settings*.json),Write(./.claude/settings*.json),Edit(./.claude/hooks/**),Write(./.claude/hooks/**)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["resolved","summary"],"properties":{"resolved":{"type":"boolean"},"summary":{"type":"string"}}}'
+
+      # 上限やモデルを見直す材料にする。誰でも見られるので、数字だけを書く
+      # 使用量は、次の2つのステップでファイルにも残し、record-metrics.yml が集める
+      - name: 使用量を記録する
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '
+            (map(select(.type == "result")) | last) as $result
+            | "| 項目 | 値 |", "| --- | --- |",
+              "| やり取りの回数（上限 60） | \($result.num_turns | tonumber) |",
+              "| API の料金に換算した使用量（実際の請求ではない） | $\($result.total_cost_usd | tonumber) |"
+          ' "$EXECUTION_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+      # 数字と決まった語だけを書く。実行の記録には Claude が読んだ内容も入っているので、そのままでは残さない。
+      # 作業フォルダのファイルは Claude が書き換えられるので、この式は .github/scripts/ に出さず、4つのワークフローに同じものを書く
+      - name: 使用量を、評価の記録のためにファイルに書く
+        id: usage
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq '
+            # 一覧にない名前は other にする。Claude が決められる文字を、そのまま残さないため
+            def known($names): . as $name | if any($names[]; . == $name) then $name else "other" end;
+            def time: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$") then . else null end;
+            (map(select(.type == "result")) | last) as $result
+            | ([$result.permission_denials[]?.tool_use_id | strings | {key: ., value: true}] | from_entries) as $denied
+            | ([.[] | select(.type == "user") | (.timestamp | time) as $at | .message.content[]? | objects
+                | select(.type == "tool_result" and (.tool_use_id | type) == "string")
+                | {key: .tool_use_id, value: {at: $at, error: (.is_error == true)}}] | from_entries) as $results
+            | [.[] | select(.type == "assistant") | (.timestamp | time) as $at | .parent_tool_use_id as $caller
+                | .message.content[]? | objects | select(.type == "tool_use" and (.id | type) == "string")
+                | {
+                    id, caller: $caller,
+                    name: (.name | known(["Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "Skill", "StructuredOutput", "Task", "TodoWrite", "WebFetch", "WebSearch", "Write"])),
+                    command: (if .name == "Bash" then (.input.command? // "" | tostring | [scan("[^\\s]+")][0] // "" | split("/") | last // ""
+                      | known(["actionlint", "awk", "bash", "cat", "cd", "cp", "curl", "diff", "echo", "find", "gh", "git", "grep", "head", "jq", "ls", "mise", "mkdir", "mv", "node", "perl", "pnpm", "python3", "rm", "sed", "shellcheck", "sort", "tail", "wc"])) else null end),
+                    # 呼び出した別の Claude の種類
+                    agent: (if .name == "Agent" or .name == "Task" then .input.subagent_type? // "general-purpose" | known(["Explore", "Plan", "general-purpose", "goldfish-review"]) else null end),
+                    subagent: ($caller != null),
+                    status: (if $denied[.id] then "denied" elif $results[.id] == null then "unknown" elif $results[.id].error then "error" else "ok" end),
+                    started_at: $at,
+                    ended_at: $results[.id].at
+                  }][:300]
+            # 別の Claude が使った道具には、その Claude を呼び出した道具の番号（この一覧の何番目か。0 から）を付ける
+            | map(.id) as $ids
+            | map(.caller as $caller | del(.id, .caller) + {parent: ($ids | index($caller))}) as $tools
+            | {
+            workflow: "ai-resolve-conflict",
+            finished_at: (now | todate),
+            run_id: (env.GITHUB_RUN_ID | tonumber),
+            version: env.GITHUB_SHA,
+            turns: ($result.num_turns | tonumber),
+            cost_usd: ($result.total_cost_usd | tonumber),
+            duration_ms: ($result.duration_ms | tonumber),
+            models: [$result.modelUsage // {} | keys[] | select(test("^claude-[a-z]+-[0-9]{1,2}(-[0-9]{1,8}){0,2}$"))],
+            tools: $tools
+          }' "$EXECUTION_FILE" > "$RUNNER_TEMP/usage.json"
+
+      # 文章も Langfuse で読めるように、プロンプト、返答、コマンドの全文を足す。ファイルを読んだ結果と、コマンドの出力は入れない。
+      # 成果物は誰でも取れるので、暗号化する。ここに置くのは閉めるための証明書だけで、開ける鍵は record-metrics.yml の send ジョブだけが使える
+      - name: やり取りの文章を暗号化して、使用量のファイルに足す
+        if: ${{ !cancelled() && steps.usage.outcome == 'success' && vars.TRANSCRIPT_CERTIFICATE != '' }}
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          CERTIFICATE: ${{ vars.TRANSCRIPT_CERTIFICATE }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          prompt="$RUNNER_TEMP/claude-prompts/claude-prompt.txt"
+          [ -f "$prompt" ] || prompt=/dev/null
+          # inputs は、上の tools と同じ順に並べる
+          jq --rawfile prompt "$prompt" '
+            [.[] | select(.type == "assistant") | . as $message | .message.content[]? | objects
+              | . + {at: $message.timestamp, subagent: ($message.parent_tool_use_id != null), caller: $message.parent_tool_use_id}] as $blocks
+            | [$blocks[] | select(.type == "tool_use" and (.id | type) == "string")][:300] as $calls
+            | ($calls | map(.id)) as $ids
+            # 別の Claude が、呼び出した Claude に返した文章。ほかの道具の結果は、ファイルの中身などが入るので残さない
+            | ([.[] | select(.type == "user") | .message.content[]? | objects | select(.type == "tool_result" and (.tool_use_id | type) == "string")
+                | {key: .tool_use_id, value: (.content | if type == "array" then [.[] | objects | .text? | strings] | join("\n") elif type == "string" then . else "" end)}] | from_entries) as $answers
+            | (map(select(.type == "result")) | last) as $result
+            | {
+                prompt: $prompt[:100000],
+                output: (if $result.structured_output then ($result.structured_output | tojson) else ($result.result // "" | tostring) end)[:20000],
+                inputs: [$calls[] | .input | if type == "object" then
+                    with_entries(select((.key | IN("command", "file_path", "path", "pattern", "prompt", "skill")) and (.value | type) == "string") | .value |= .[:5000])
+                  else {} end],
+                answers: [$calls[] | if .name == "Agent" or .name == "Task" then $answers[.id] // "" | .[:20000] else null end],
+                replies: [$blocks[] | select(.type == "text" and (.text | type) == "string") | .caller as $caller | {at, subagent, parent: ($ids | index($caller)), text: .text[:20000]}][:300]
+              }' "$EXECUTION_FILE" > "$work/transcript.json"
+
+          # 秘密の値が混ざっていれば、文章は残さない。下の「トークンが含まれていないか調べる」と同じ方法で調べる
+          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::warning::トークンが空で調べられないため、文章は残しません"
+            exit 0
+          fi
+          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+            printf '%s\n' "$token"
+            printf '%s' "$token" | base64 -w0
+            echo
+          done > "$work/patterns"
+          for option in tokens shapes; do
+            status=0
+            if [ "$option" = tokens ]; then
+              grep -qa -F -f "$work/patterns" "$work/transcript.json" || status=$?
+            else
+              grep -qaE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$work/transcript.json" || status=$?
+            fi
+            # 見つからなかったとき（終了コードが 1）だけ先へ進む
+            if [ "$status" -ne 1 ]; then
+              echo "::warning::トークンや秘密鍵のような文字列があるか、調べられなかったため、文章は残しません"
+              exit 0
+            fi
+          done
+
+          printf '%s\n' "$CERTIFICATE" > "$work/certificate.pem"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$work/transcript.json" -out "$work/transcript.cms" "$work/certificate.pem"
+          base64 -w0 "$work/transcript.cms" > "$work/transcript.txt"
+          jq --rawfile transcript "$work/transcript.txt" '. + {transcript: $transcript}' "$RUNNER_TEMP/usage.json" > "$work/usage.json"
+          mv "$work/usage.json" "$RUNNER_TEMP/usage.json"
+
+      # 評価の記録（record-metrics.yml）が、名前の番号で PR と結び付ける
+      - name: 使用量のファイルを残す
+        if: ${{ !cancelled() && steps.usage.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: usage-pr-${{ needs.prepare.outputs.pr }}
+          path: ${{ runner.temp }}/usage.json
+          retention-days: 30
+
+      - name: 解消した結果をファイルにまとめる
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          NONE: ${{ steps.merge.outputs.none }}
+          HEAD_SHA: ${{ needs.prepare.outputs.sha }}
+          MAIN_SHA: ${{ needs.prepare.outputs.main }}
+        run: |
+          out="$RUNNER_TEMP/handoff"
+          mkdir -p "$out"
+          if [ "$NONE" = true ]; then
+            RESULT='{"resolved": true, "summary": "GitHub が競合と判断した後に PR か main が変わり、取り込むときには競合しませんでした。"}'
+          fi
+          if ! jq -e '(.resolved | type) == "boolean" and (.summary | type) == "string"' <<< "$RESULT" > /dev/null; then
+            echo "::error::Claude が結果を返さずに終わったため、中止しました"
+            exit 1
+          fi
+          # インデックスは main を取り込んだ直後のままなので、作業フォルダとの差が、Claude の変えたファイルになる。
+          # Git が自動で合わせた設定は、差に出ない。一覧のスクリプトは Claude が書き換えられるので、main の版を取り出して使う
+          git show "$MAIN_SHA:.github/scripts/config-files/filter-config-files.sh" > "$RUNNER_TEMP/filter-config-files.sh"
+          { git -c core.quotePath=false diff --name-only; git -c core.quotePath=false ls-files --others --exclude-standard; } | sort -u > "$RUNNER_TEMP/edited.txt"
+          bash "$RUNNER_TEMP/filter-config-files.sh" config < "$RUNNER_TEMP/edited.txt" > "$RUNNER_TEMP/edited-config.txt"
+          # shellcheck disable=SC2016 # ` は、ファイル名を囲む文字
+          extra=$(grep -vxF -f "$RUNNER_TEMP/conflicts.txt" "$RUNNER_TEMP/edited-config.txt" | sed 's/.*/`&`/' | paste -sd, | sed 's/,/、/g' || true)
+          if [ -n "$extra" ]; then
+            # Claude が解消できないと答えていれば、その理由を残して、後ろに足す
+            RESULT=$(jq -c --arg files "$extra" '{resolved: false, summary: ((if .resolved then "" else .summary + "\n\n" end) + "競合していない設定のファイル（\($files)）も書き換えたため、push しませんでした。")}' <<< "$RESULT")
+          fi
+          printf '%s\n' "$RESULT" > "$out/result.json"
+          cp "$RUNNER_TEMP/conflicts.txt" "$out/conflicts.txt"
+          rm -rf .ai
+          # 競合したファイルも、ここで解消済みとして登録する。印が残っていないかは publish が調べる
+          git add -A
+          git diff --cached --binary --no-ext-diff --no-textconv "$HEAD_SHA" > "$out/changes.patch"
+
+      # 成果物は他人も見られ、ログと違って自動では伏せ字にならない。保存する前に調べて、含まれていれば止める
+      # 作業フォルダのファイルは Claude が書き換えられるので、この検査は .github/scripts/ に出さず、ここに書く。
+      # ai-implement.yml と同じ内容にする（違っていれば test-ai-resolve-conflict.sh が失敗する）
+      - name: 成果物にトークンが含まれていないか調べる
+        env:
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/handoff"
+
+          # シンボリックリンクは拒否する。下の検索はリンク先を調べないが、保存するときはリンク先の中身が読まれるため
+          if [ -n "$(find "$out" ! -type f ! -type d)" ]; then
+            echo "::error::成果物に、通常のファイルではないもの（シンボリックリンクなど）が含まれているため、中止しました"
+            exit 1
+          fi
+
+          # 変更したファイルそのものも調べる（patch の中のバイナリは圧縮されていて検索できない）
+          mkdir -p "$RUNNER_TEMP/scan"
+          git checkout-index -a --prefix="$RUNNER_TEMP/scan/"
+
+          # トークンそのものと、base64 に変換したものを探す
+          patterns="$RUNNER_TEMP/patterns.txt"
+          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::error::トークンが空のため、調べられません"
+            exit 1
+          fi
+          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
+            printf '%s\n' "$token"
+            printf '%s' "$token" | base64 -w0
+            echo
+          done > "$patterns"
+
+          # ファイル名も調べる（成果物をダウンロードした人に見えるため）
+          names="$RUNNER_TEMP/names.txt"
+          find "$out" > "$names"
+
+          # 見つからなかったとき（grep の終了コードが 1）だけ先へ進む。読み取りに失敗したとき（2 以上）も止める
+          stop_if_found() {
+            local message="$1" status=0
+            shift
+            grep -rqa "$@" || status=$?
+            if [ "$status" -eq 0 ]; then
+              echo "::error::${message}"
+              exit 1
+            elif [ "$status" -ne 1 ]; then
+              echo "::error::成果物を調べられなかったため、中止しました"
+              exit 1
+            fi
+          }
+
+          stop_if_found "成果物にトークンが含まれているため、中止しました。トークンを無効にして作り直してください" \
+            -F -f "$patterns" "$out" "$RUNNER_TEMP/scan" "$names"
+
+          # ほかのトークンや秘密鍵も、形で探す（publish の検査と同じ形。保存すると公開されるので、ここでも調べる）
+          stop_if_found "成果物に、トークンや秘密鍵のような文字列が含まれているため、中止しました" \
+            -E 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+            "$out" "$RUNNER_TEMP/scan" "$names"
+
+      - name: publish ジョブに渡す
+        uses: actions/upload-artifact@v7
+        with:
+          name: handoff-${{ needs.prepare.outputs.pr }}
+          path: ${{ runner.temp }}/handoff
+          if-no-files-found: error
+          retention-days: 7
+
+  # push と投稿を行うジョブ。書き込み権限を持つので、Claude は動かさない。
+  # resolve が失敗したときも、PR に知らせるために動く（成果物がないことを apply-merge.sh が見つける）
+  publish:
+    needs: [prepare, resolve]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.skip != 'true' }}
+    environment: ai-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 書き込みは GitHub App のトークンで行うので、標準のトークンには権限を付けない
+    permissions: {}
+    steps:
+      - name: GitHub App のトークンを作る
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23liLuDGE0OQY8NFHG # kakehashi-ai（秘密ではない）
+          private-key: ${{ secrets.KAKEHASHI_AI_PRIVATE_KEY }}
+          permission-contents: write        # PR のブランチへの push
+          permission-pull-requests: write   # コメント
+          permission-issues: write          # ラベルの付け外し
+
+      - name: リポジトリを取得する
+        uses: actions/checkout@v7
+        with:
+          # App のトークンで push すると、PR の CI が起動する（標準のトークンでは起動しない）
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 1
+
+      # resolve が失敗したときは成果物がない。このステップでは止めず、次のステップで PR に知らせる
+      - name: 解消した結果を受け取る
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: handoff-${{ needs.prepare.outputs.pr }}
+          path: ${{ runner.temp }}/handoff
+
+      - name: main を取り込むコミットを push し、PR に知らせる
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr }}
+          HEAD_SHA: ${{ needs.prepare.outputs.sha }}
+          HEAD_BRANCH: ${{ needs.prepare.outputs.branch }}
+          MAIN_SHA: ${{ needs.prepare.outputs.main }}
+        run: bash .github/scripts/ai-resolve-conflict/apply-merge.sh

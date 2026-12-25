@@ -1,0 +1,39 @@
+# PR のレビューが送信されたことを、ai-fix.yml に知らせる。
+#
+# 目的
+#   レビューの送信で動くワークフローは、main ではなく PR の版で動くので、main からしか使えないシークレットを読めない。
+#   ここでは何もせずに終わり、その完了をきっかけに、main の版の ai-fix.yml を動かす。
+#
+# 全体の流れ（図と設計の理由は docs/workflows/ai-fix.md）
+#
+#   きっかけ: PR のレビューの送信（行へのコメントを1件だけ書いたときも含む）。承認は除く
+#     │
+#   [notify]  指摘した人を確かめて終わる。権限はない
+#     PR の作成者では絞らない。自動修正が対応しない PR でも、ai-fix.yml がその理由を PR に書くため
+#     │ 成功したときだけ、ai-fix.yml が始まる
+#
+# 前提
+#   - ワークフローの名前「PR - Review submitted (trigger only)」は、ai-fix.yml がきっかけに使う。変えるときは両方を直す
+#   - PR の中でこのファイルを書き換えられるので、ai-fix.yml はここの判定を信用せず、指摘した人と PR を確かめ直す
+
+name: PR - Review submitted (trigger only)
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  notify:
+    # kakehashi-ai の返信も「レビューの送信」になるので、書いた人で絞り、返信に返信し続けるのを防ぐ
+    if: >-
+      github.event.review.state != 'approved' &&
+      (github.event.review.user.login == github.repository_owner ||
+      github.event.review.user.login == 'kakehashi-reviewer[bot]') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 送信されたことを記録する
+        run: echo "レビューが送信されました。この後、ai-fix.yml が対応するか決めます"

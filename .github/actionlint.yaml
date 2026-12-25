@@ -1,0 +1,50 @@
+# actionlint（ci.yml で使う検査ツール）の設定。
+# 正しく動いているのに、actionlint がまだ対応していない書き方だけを、ファイルと文を絞って対象から外す。
+# actionlint を更新したら、ここを消しても通るか確かめる。
+paths:
+  .github/workflows/ai-implement.yml:
+    ignore:
+      # 順番待ちを1件に限らない設定（concurrency の queue: max）
+      - 'unexpected key "queue" for "concurrency" section'
+      # create-github-app-token@v3 は app-id の代わりに client-id を使える
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+  .github/workflows/label-new-issue.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/ai-review.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+  .github/workflows/ai-fix.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'unexpected key "queue" for "concurrency" section'
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+      # claude-code-action@v1 は restrict_untrusted_prs を受け取る（実行ログの入力の一覧で確かめた。2026-12-22）
+      - 'input "restrict_untrusted_prs" is not defined in action "anthropics/claude-code-action@v1"'
+  .github/workflows/ai-resolve-conflict.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'unexpected key "queue" for "concurrency" section'
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+  .github/workflows/pr-conflict-scan.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/pr-ready.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+  .github/workflows/daily-improve.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/record-metrics.yml:
+    ignore:
+      # ai-implement.yml と同じ理由
+      - 'unexpected key "queue" for "concurrency" section'

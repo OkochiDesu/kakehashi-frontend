@@ -1,0 +1,33 @@
+# 外部の Action と、npm のライブラリの新しい版を月1回調べ、種類ごとに更新を1つの PR にまとめる
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    # 公開直後の版は問題が見つかることがあるため、7日待つ
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # Action と同じ理由で、7日待つ
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+    # TypeScript 7 には、書き方の検査（typescript-eslint）と型の検査（vue-tsc）が対応していない（docs/adr/infra-0029-nuxt-versions.md）
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    # 既定のラベルの名前は未確認。.github/labels.yml にないラベルは sync-labels.yml が消すので、一覧にあるものだけを指定する
+    labels:
+      - dependencies
