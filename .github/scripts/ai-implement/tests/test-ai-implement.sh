@@ -129,6 +129,26 @@ check "すべて作成に失敗: Issue へ案内しない" "1/0/なし" "$status
 
 check "2件目の作成に失敗しても、PR の URL は渡す" あり "$([ -s "$work/fail/pr-output" ] && echo あり || echo なし)"
 
+echo "--- 確認用の Issue の「進め方」"
+label_guide='その後、右の「Labels」で「Issue_Workflows実行依頼」を付けると実装が始まります'
+local_guide='手元の Claude Code にこの Issue の番号を伝えてください'
+guide() { # guide <説明> <期待（ラベル/手元）> <「作るもの・変更するもの」の中身> [「やらないこと」の中身] : 直前に setup を呼ぶ
+  printf '# t\n\n### 目的\n\nx\n\n### 作るもの・変更するもの\n\n%s\n\n### 完了の条件\n\nx\n\n### やらないこと\n\n%s\n' "$3" "${4:-}" | followup 1.md
+  create_pr t
+  check "$1" "0/1/$2" "$status/$created/$(log_has "$label_guide")/$(log_has "$local_guide")"
+}
+merge_script=.github/scripts/pr-impact/merge-small-prs.sh
+setup guide-local; guide "変更させないファイルを直す: 手元の Claude Code に頼む" なし/あり "- \`docs/TODO.md\` と \`$merge_script\`（変更）: \`$merge_script\` のコメント"
+check "当てはまったパスだけを、1回ずつ理由に書く" あり "$(log_has "変更させないファイル（\`$merge_script\`）があるため")"
+setup guide-two; guide "変更させないファイルが2つ: 手元の Claude Code に頼む" なし/あり "- \`$merge_script\`
+- \`.github/workflows/ci.yml\`"
+check "当てはまったパスをすべて理由に書く" あり "$(log_has "変更させないファイル（\`$merge_script\`、\`.github/workflows/ci.yml\`）があるため")"
+setup guide-label; guide "変更させないファイルがない: ラベルを付ける" あり/なし "- \`docs/TODO.md\`（変更）"
+setup guide-out; guide "「やらないこと」だけに書かれている: ラベルを付ける" あり/なし "- \`docs/TODO.md\`（変更）" "- \`$merge_script\` の変更"
+setup guide-error; echo 'echo .github/workflows/ci.yml; exit 2' > .github/scripts/config-files/filter-config-files.sh
+guide "調べる処理が失敗: Issue を作り、ラベルを付ける" あり/なし "- \`$merge_script\`（変更）"
+check "調べる処理が失敗: 実行ログで知らせ、知らせる文には混ぜない" "1/なし" "$(grep -c '^::warning::1.md' "$dir/out")/$(log_has '::warning::')"
+
 echo "--- 状態のラベル"
 set_status() { # set_status <今のラベル（JSON）> <set-status.sh の引数...> : gh issue edit に渡した引数を出す
   local labels="$1"

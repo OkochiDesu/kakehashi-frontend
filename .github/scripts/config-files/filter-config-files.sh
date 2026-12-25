@@ -8,7 +8,7 @@
 # 全体の流れ
 #
 #   きっかけ: Claude に PR を任せるかを決めるとき（select-findings.sh、scan-conflicts.sh）、Claude の変更を push する前（create-pr.sh、apply-fix.sh、
-#             apply-merge.sh）、CodeQL のアラートから Issue を作るとき（sync-issues.sh）
+#             apply-merge.sh）、CodeQL のアラートから Issue を作るとき（sync-issues.sh）、確認用の Issue の「進め方」を決めるとき（create-followup-issues.sh）
 #     1. 標準入力から、ファイルのパスを1行に1つずつ読む
 #     2. 指定した種類に当てはまるものを選ぶ
 #          - config: 設定のファイル（human-only を含む。.github/docs/ の文書と .github/status.md は除く）

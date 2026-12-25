@@ -9,8 +9,9 @@
 #
 #   きっかけ: create-pr.sh が、PR を作った後か、変更がなかったとき
 #     1. ファイルを1つずつ読み、空のものと「なし」だけのものは飛ばす
-#     2. 足りない見出しと回答欄を補い、Issue を作る（最大5件）
-#     3. 作った Issue の一覧を、PR や元の Issue で知らせる文にする
+#     2. 直す対象に、Claude に変えさせないファイルがあるかを調べる … scripts/config-files/filter-config-files.sh
+#     3. 足りない見出しと回答欄を補い、2の結果に合う「進め方」を付けて、Issue を作る（最大5件）
+#     4. 作った Issue の一覧を、PR や元の Issue で知らせる文にする
 #   結果: 知らせる文を標準出力に書く。書くことがなければ何も出さない。
 #         作れなかったものがあれば、残りを作った後で終了コード 1 にする
 #
@@ -49,6 +50,15 @@ for file in "$dir"/*.md; do
 
   # 1行目の「# 」の後をタイトルにする。なければ元の Issue のタイトルを使う
   followup_title=$(sed -nE '1s/^#[[:space:]]+//p' "$report")
+
+  # Claude に変えさせないファイルを直す Issue でラベルを付けると、自動実装が変更なしで終わるので、「進め方」を替える。
+  # 調べられなくても、報告を失わないように Issue は作る。標準出力は知らせる文になるので、警告は標準エラーに出す
+  if ! human_only=$(awk '$0 == "### 作るもの・変更するもの" { found=1; next } /^### / { found=0 } found' "$report" \
+    | grep -oE '`[^`]+`' | tr -d '`' | bash "$(dirname "$0")/../config-files/filter-config-files.sh" human-only); then
+    human_only=""
+    echo "::warning::$(basename "$file") の直す対象に、AI に変更させないファイルがあるかを調べられませんでした。Issue には、ラベルを付ける「進め方」を書きます" >&2
+  fi
+
   {
     echo "#${ISSUE_NUMBER} の作業中に、AI が報告した内容です（${origin}）。"
     echo
@@ -73,7 +83,12 @@ for file in "$dir"/*.md; do
     fi
 
     echo "---"
-    echo "**進め方**: 「回答欄」の選択肢にチェックを付けてください（押すだけで保存されます）。条件を足すときは、本文を編集して「補足:」の後に書きます（コメントは AI に渡りません）。その後、右の「Labels」で「Issue_Workflows実行依頼」を付けると実装が始まります。対応しない場合は、この Issue を閉じてください。"
+    if [ -n "$human_only" ]; then
+      human_only=$(awk '!seen[$0]++ { printf "%s`%s`", separator, $0; separator = "、" }' <<< "$human_only")
+      echo "**進め方**: 直す対象に、自動実装の AI に変更させないファイル（${human_only}）があるため、手元の Claude Code に頼んでください。「Issue_Workflows実行依頼」は付けません。対応する場合は、「回答欄」の選択肢にチェックを付け（押すだけで保存されます）、手元の Claude Code にこの Issue の番号を伝えてください。条件を足すときは、本文を編集して「補足:」の後に書きます。対応しない場合は、この Issue を閉じてください。"
+    else
+      echo "**進め方**: 「回答欄」の選択肢にチェックを付けてください（押すだけで保存されます）。条件を足すときは、本文を編集して「補足:」の後に書きます（コメントは AI に渡りません）。その後、右の「Labels」で「Issue_Workflows実行依頼」を付けると実装が始まります。対応しない場合は、この Issue を閉じてください。"
+    fi
   } > "$body"
 
   # 1件失敗しても残りを続け、一覧を知らせた後でジョブを失敗にする
