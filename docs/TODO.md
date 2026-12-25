@@ -4,7 +4,7 @@
 
 ## 自動化の取り込み
 
-kakehashi-backend から最後に取り込んだ版は `bf6c1382a049dad4d36b6d43d128a514d5245025`。次に取り込むときの基準にする（[手順](notes/new-repository.md#6-後から直した自動化を取り込む)）。取り込んだら書き換える。
+kakehashi-backend から最後に取り込んだ版は `b9592bfee536eb84f146c6a29447dcea0c98c3a0`。次に取り込むときの基準にする（[手順](notes/new-repository.md#6-後から直した自動化を取り込む)）。取り込んだら書き換える。
 
 ## 自動化を使い始める
 
@@ -12,7 +12,7 @@ kakehashi-backend から最後に取り込んだ版は `bf6c1382a049dad4d36b6d43
 
 - [ ] Langfuse の鍵と変数を登録する
 - [ ] 止めている毎日のワークフロー（`daily-improve.yml`、`record-metrics.yml`）を、Actions の画面で有効にする
-- [ ] PR の行にコメントすると、AI が直して返信することを確かめる
+- [ ] PR の行にコメントすると、AI が直して返信することを確かめる。直している間だけ「PR_AI修正中」が付くことも見る
 - [ ] Dependabot が、npm のライブラリの更新の PR を作れることを確かめる
 
 ## 将来検討（今回は対応しない）

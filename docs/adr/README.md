@@ -39,6 +39,8 @@
 | [infra-0029](infra-0029-nuxt-versions.md) | Node.js は最新の LTS、TypeScript は 6 にし、検査とテストは ESLint、vue-tsc、Vitest で行う | 承認 |
 | [infra-0030](infra-0030-review-first-version.md) | 自動実装が作った PR も、最初の版から必ず AI レビューを付ける | 承認 |
 | [infra-0031](infra-0031-document-locations.md) | 1つのフォルダだけの説明はそのフォルダに置き、`docs/` には全体に関わる文書だけを置く | 承認 |
+| [infra-0032](infra-0032-ai-working-labels.md) | AI がレビューか修正をしている PR に、専用のラベルを付ける | 承認 |
+| [infra-0033](infra-0033-claude-output-scripts.md) | Claude の答えを調べる処理を1か所にまとめ、Claude が動いた後に GitHub から取り直して使う | 承認 |
 
 ## ファイル名
 

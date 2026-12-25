@@ -32,8 +32,8 @@ kind() { # kind <パス> : どの種類に当てはまるか
 echo "--- 種類を分ける"
 for path in .github/workflows/ci.yml .github/actions/setup-toolchain/action.yml .github/scripts/config-files/filter-config-files.sh \
   .github/scripts/config-files/tests/test-config-files.sh .github/scripts/ai-implement/create-pr.sh .github/scripts/ai-implement/confirm-start.sh \
-  .github/scripts/ai-fix/select-findings.sh .github/scripts/ai-fix/apply-fix.sh .github/scripts/ai-resolve-conflict/apply-merge.sh \
-  .github/scripts/ai-review/select-pr.sh .github/scripts/pr-conflict-scan/scan-conflicts.sh .github/scripts/human-tasks/check-human-tasks.sh .github/scripts/pr-impact/list-files-to-review.sh \
+  .github/scripts/ai-fix/select-findings.sh .github/scripts/ai-fix/collect-ci-failure.sh .github/scripts/pr-comments/pr-comments.jq .github/scripts/ai-fix/apply-fix.sh .github/scripts/ai-resolve-conflict/apply-merge.sh \
+  .github/scripts/ai-review/select-pr.sh .github/scripts/pr-conflict-scan/scan-conflicts.sh .github/scripts/human-tasks/check-human-tasks.sh .github/scripts/pr-impact/list-files-to-review.sh .github/scripts/claude-output/usage.jq \
   .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS .claude/settings.json .claude/settings.local.json src/.claude/settings.json \
   .claude/hooks .claude/hooks/require-gh-ai.sh .claude/scripts/gh-ai.sh .mcp.json src/.mcp.json '".github/workflows/\343\201\202.yml"' '".claude/settings\t.json"'; do
   check "Claude に変えさせない: $path" "human-only config" "$(kind "$path")"
@@ -61,7 +61,7 @@ while IFS= read -r script; do
   [ -f "$root/.github/scripts/$script" ] || missing="$missing $script"
 done <<< "$named"
 check "名前で指定したスクリプトが、すべてある" "" "$missing"
-check "名前で指定したスクリプトを、すべて取り出せている" 8 "$(wc -l <<< "$named" | tr -d ' ')"
+check "名前で指定したスクリプトを、すべて取り出せている" 9 "$(wc -l <<< "$named" | tr -d ' ')"
 
 for workflow in ai-implement ai-fix ai-resolve-conflict; do
   denied=$(grep -E '^ +--disallowedTools ' "$root/.github/workflows/$workflow.yml")

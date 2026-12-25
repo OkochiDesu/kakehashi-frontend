@@ -35,7 +35,7 @@ flowchart TD
         C7 --> End1
     end
 
-    job2 --> Fin["ジョブ: finish\n(issues: write)\nラベルを「Issue_PR作成済み」か\n「Issue_確認待ち」にする。\n失敗したときはIssueに通知"]
+    job2 --> Fin["ジョブ: finish\n(issues: write)\nラベルを「Issue_PR作成済み」\n「Issue_引き継ぎ済み」\n「Issue_確認待ち」のどれかにする。\n引き継いだIssueは閉じる。\n失敗したときはIssueに通知"]
     C4 -- はい --> Fin
     job1 -.失敗時.-> Fin
 ```
@@ -71,7 +71,8 @@ flowchart TD
 | 決めたこと | 理由 |
 | --- | --- |
 | Environment を `ai-implement` と `ai-publish` に分ける（[作り方](../../docs/notes/github-actions.md)） | `main` のワークフローからしか、トークンを読めないようにするため |
-| 成果物にトークンが含まれていれば止める | Claude が書いたファイルから漏れるのを防ぐため。`implement` はトークンそのものを、`publish` はトークンの形をした文字列を探す |
+| 成果物にトークンが含まれていれば止める | Claude が書いたファイルから漏れるのを防ぐため。`implement` はトークンそのものと形を、`publish` は形だけを探す（[探し方](../scripts/claude-output/find-secrets.sh)） |
+| 検査のスクリプトは、Claude が動いた後に GitHub から取り直す | Claude が書き換えたファイルで検査しないため（[infra-0033](../../docs/adr/infra-0033-claude-output-scripts.md)） |
 
 文字を分けて書くなど、形を変えられたトークンは見つけられません。
 
@@ -93,6 +94,16 @@ Claude が `.ai/followups/` に書いたファイルから、`publish` が1フ�
 | 書くこと | 判断できなかったこと、今回は対応しなかったこと、範囲外で見つけたバグ |
 | 形式 | [followup-issue.md](../followup-issue.md) で決める。足りない見出しがあれば、Issue に書き添える |
 | 付くラベル | 「Issue_確認待ち」。人間が内容を見て、実装するかを決める |
+
+ファイルの変更がなく、続きの Issue をすべて作れたときは、元の Issue に「Issue_引き継ぎ済み」を付けて閉じます。同じ作業の Issue が2つ、確認待ちに残らないようにするためです。次の場合は閉じません。
+
+- **続きの Issue を1件でも作れなかったとき**: 閉じると、残りの作業が見えなくなるため
+- **Claude が要約を書かずに終わったとき**: 作業が途中で、残りを続きの Issue に書けていない可能性があるため
+- **CodeQL のアラートの Issue**: アラートが残っていると、閉じても開き直されるため
+- **実行中に「Issue_Workflows実行依頼」を付け直したとき**: 次の実行が、同じ Issue で待っているため
+- **元の Issue の本文とラベルを読めなかったとき**: 上の2つに当てはまるかが分からないため
+
+閉じないときは「Issue_確認待ち」に戻します。続きの Issue の一覧は、どの場合も元の Issue にコメントします。
 
 「Issue_Workflows実行依頼」を GitHub App が付けても、実装は始まりません。起動できる人ではないためです。
 

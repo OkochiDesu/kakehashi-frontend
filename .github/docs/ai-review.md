@@ -23,6 +23,8 @@ flowchart TD
 | 最後に push したのが、リポジトリの持ち主か `kakehashi-ai[bot]` | |
 | AI レビューが2回未満で、今の版をまだ見ていない | |
 
+レビューしている間は、PR に「PR_AIレビュー中」が付きます（[付け外しの仕組み](pr-ready.md#ai-が作業中のラベル)）。
+
 自動実装が作った PR も、最初の版からレビューします。PR を作る前にも別の Claude が確かめますが、結果を PR に書くのは実装した Claude なので、確かめたことを仕組みで保証できないためです（[infra-0030](../../docs/adr/infra-0030-review-first-version.md)）。
 
 ## もう一度見てほしいとき

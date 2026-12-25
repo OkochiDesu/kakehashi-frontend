@@ -101,7 +101,7 @@ while IFS= read -r pr; do
   fi
   jq -s 'unique_by([.finished_at, .workflow])[]' "$work/usage" > "$work/usage-all"
   # ラベルの付け方は変わるので、判定は、最初に記録した値を残す。数え直すと、当時と違う値になる
-  jq -f "$here/summarize-pr.jq" --slurpfile ci "$work/ci.json" --slurpfile usage "$work/usage-all" \
+  jq -L "$here/../pr-comments" -f "$here/summarize-pr.jq" --slurpfile ci "$work/ci.json" --slurpfile usage "$work/usage-all" \
     --arg owner "${GITHUB_REPOSITORY_OWNER}" <<< "$pr" \
     | jq --slurpfile before "$work/before" 'if $before[0] then .judged_human_review_needed = $before[0].judged_human_review_needed else . end' > "$OUT/$number.json"
   count=$((count + 1))

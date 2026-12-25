@@ -26,6 +26,7 @@ set -euo pipefail
 
 number="$1" sha="$2"
 owner="${GH_REPO%/*}"
+comments_dir="$(dirname "$0")/../pr-comments"
 
 pr=$(gh api "repos/${GH_REPO}/pulls/${number}")
 [ "$(jq -r .user.login <<< "$pr")" = "kakehashi-ai[bot]" ] || { echo "kakehashi-ai が作った PR ではない"; exit 0; }
@@ -53,17 +54,11 @@ result=$(jq -r --arg reviewer "$REVIEWER" --arg sha "$sha" --argjson max "$MAX_R
 comments=$(gh api --paginate "repos/${GH_REPO}/issues/${number}/comments?per_page=100")
 threads=$(gh api --paginate "repos/${GH_REPO}/pulls/${number}/comments?per_page=100")
 humans=$(printf '%s\n' "$reviews" "$comments" "$threads" \
-  | jq -s --arg owner "$owner" '[add[]? | select(.user.type == "User" and (.state == "CHANGES_REQUESTED" or (.body // "" | test("\\S"))))
-      | select((.user.login == $owner and (.body // "" | startswith("Claude Code からの返信です。"))) | not)] | length')
+  | jq -s -L "$comments_dir" --arg owner "$owner" 'include "pr-comments"; [add[]? | select(.user.type == "User" and (.state == "CHANGES_REQUESTED" or (.body // "" | test("\\S"))))
+      | select(role($owner) != "返信")] | length')
 [ "$humans" = 0 ] || { echo "人間のコメントがある（${humans}件）"; exit 0; }
 
-# shellcheck disable=SC2016 # $ で始まるのは GraphQL の変数
-open=$(gh api graphql --paginate -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F number="$number" -f query='
-    query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
-      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } }
-      } }
-    }' | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
+open=$(bash "$comments_dir/list-threads.sh" "$number" | jq '[.[] | select(.isResolved | not)] | length')
 [ "$open" = 0 ] || { echo "解決していない会話がある（${open}件）。内容を確かめて「Resolve conversation」を押す"; exit 0; }
 
 # 結果がまだないだけなら、人間を待たせない。マージの直前に、成功したことを確かめる（merge-small-prs.sh）

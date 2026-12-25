@@ -34,16 +34,16 @@ done < <(jq -r '.closingIssuesReferences[].number' "$RUNNER_TEMP/pr.json")
 # 持ち主が PR の会話欄やレビューで頼んだ変更も、依頼に含める。
 # 渡さないと、その変更を「頼まれていない変更」と指摘し、自動修正が頼みを取り消してしまう（kakehashi-backend#71）
 owner="${GH_REPO%/*}"
+owner_requests() { # owner_requests <場所を表す jq の式> : 持ち主が書いたものだけを選ぶ。人間のアカウントで投稿した Claude の返信は除く
+  jq -s -L "$(dirname "$0")/../pr-comments" --arg owner "$owner" 'include "pr-comments"; [add[] | select(role($owner) == "人間") | {place: ('"$1"'), body}]'
+}
 {
   gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
-    | jq -s --arg owner "$owner" '[add[] | select(.user.login == $owner)
-        | select(.body // "" | startswith("Claude Code からの返信です。") | not) | {place: "会話欄", body}]'
+    | owner_requests '"会話欄"'
   gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
-    | jq -s --arg owner "$owner" '[add[] | select(.user.login == $owner) | {place: "レビューの本文", body}]'
+    | owner_requests '"レビューの本文"'
   gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/comments?per_page=100" \
-    | jq -s --arg owner "$owner" '[add[] | select(.user.login == $owner)
-        | select(.body // "" | startswith("Claude Code からの返信です。") | not)
-        | {place: "\(.path):\(.line // .original_line // "?")", body}]'
+    | owner_requests '"\(.path):\(.line // .original_line // "?")"'
 } | jq -rs 'add | map(select(.body // "" | test("\\S")))
     | if length == 0 then empty else
         "\n---\n# 持ち主がこの PR で頼んだこと（対応済みのものも含む）\n\n"

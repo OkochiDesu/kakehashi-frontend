@@ -50,8 +50,9 @@
 | ファイル | 呼び出すジョブ | 内容 |
 | --- | --- | --- |
 | [select-findings.sh](ai-fix/select-findings.sh) | `select` | 返信していない指摘を集め、直すかどうか決める |
+| [collect-ci-failure.sh](ai-fix/collect-ci-failure.sh) | `select`（`select-findings.sh` から） | CI の失敗を直させるかを決め、失敗したステップとログを1件の指摘にする |
 | [apply-fix.sh](ai-fix/apply-fix.sh) | `publish` | 変更を PR のブランチに push し、1件ずつ返信する |
-| [test-ai-fix.sh](ai-fix/tests/test-ai-fix.sh) | なし（CI と手元で実行する） | 上の2つと、`ai-implement.yml` との食い違いを試す |
+| [test-ai-fix.sh](ai-fix/tests/test-ai-fix.sh) | なし（CI と手元で実行する） | 上の3つと、`ai-implement.yml` との食い違いを試す |
 
 ## ai-resolve-conflict/
 
@@ -60,7 +61,7 @@
 | ファイル | 呼び出すジョブ | 内容 |
 | --- | --- | --- |
 | [apply-merge.sh](ai-resolve-conflict/apply-merge.sh) | `publish` | 解消した結果を検査し、`main` を取り込むコミットを push する。解消できなかったときは知らせる |
-| [test-ai-resolve-conflict.sh](ai-resolve-conflict/tests/test-ai-resolve-conflict.sh) | なし（CI と手元で実行する） | 上の1つと、`ai-implement.yml` との食い違いを試す |
+| [test-ai-resolve-conflict.sh](ai-resolve-conflict/tests/test-ai-resolve-conflict.sh) | なし（CI と手元で実行する） | 上の1つを試す |
 
 ## pr-conflict-scan/
 
@@ -79,6 +80,19 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 | --- | --- | --- |
 | [choose-concurrency-group.sh](claude-concurrency/choose-concurrency-group.sh) | `ai-implement.yml` の `start`、`ai-fix.yml` の `select`、`ai-resolve-conflict.yml` の `prepare`、`daily-improve.yml` の `select` | Issue か PR か実行の番号と、リポジトリの変数 `CLAUDE_MAX_PARALLEL` から、Claude を動かすジョブの同時実行の列を決める |
 | [test-claude-concurrency.sh](claude-concurrency/tests/test-claude-concurrency.sh) | なし（CI と手元で実行する） | 上のスクリプトと、4つのワークフローが列を使っているかを試す |
+
+## claude-output/
+
+Claude が書いたものを調べ、使用量を記録します。Claude を動かす6つのワークフローが使います。
+
+| ファイル | 呼び出すところ | 内容 |
+| --- | --- | --- |
+| [find-secrets.sh](claude-output/find-secrets.sh) | 下の3つと、書き込むジョブのスクリプト（`create-pr.sh`、`apply-fix.sh`、`apply-merge.sh`、`post-review.sh`、`create-issue.sh`） | トークンや秘密鍵を探す。探す形は、ここだけに書く |
+| [check-handoff.sh](claude-output/check-handoff.sh) | `ai-implement.yml`、`ai-fix.yml`、`ai-resolve-conflict.yml` | 書き込むジョブに渡すファイルと、変更したファイルを調べる |
+| [save-result.sh](claude-output/save-result.sh) | `ai-review.yml`、`daily-improve.yml` | Claude の答えを調べてから、ファイルに書く |
+| [write-usage.sh](claude-output/write-usage.sh) | `ai-implement.yml`、`ai-review.yml`、`ai-fix.yml`、`ai-resolve-conflict.yml` | 使用量、使った道具、暗号化したやり取りの文章を、ファイルに書く |
+| [usage.jq](claude-output/usage.jq)、[transcript.jq](claude-output/transcript.jq) | `write-usage.sh` | 実行の記録から、数字と道具の名前、文章を取り出す |
+| [test-claude-output.sh](claude-output/tests/test-claude-output.sh) | なし（CI と手元で実行する） | 上のファイルと、ワークフローでの使い方を試す |
 
 ## config-files/
 
@@ -107,6 +121,16 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 | [check-human-tasks.sh](human-tasks/check-human-tasks.sh) | PR の本文の「マージ前に人間がすること」に、チェックの付いていない作業がないか調べる |
 | [test-human-tasks.sh](human-tasks/tests/test-human-tasks.sh) | 上のスクリプトを試す |
 
+## pr-comments/
+
+PR のコメントを、誰が書いたかと、返信が済んだかで見分けます。`ai-fix/`、`ai-review/`、`pr-ready/`、`pr-impact/`、`record-metrics/` のスクリプトが使います。
+
+| ファイル | 内容 |
+| --- | --- |
+| [pr-comments.jq](pr-comments/pr-comments.jq) | 持ち主、AI レビュー、Claude の返信、信用しない相手を見分ける式と、返信が済んだかを調べる式 |
+| [list-threads.sh](pr-comments/list-threads.sh) | 行への指摘を、やり取りと一緒に、すべて読み取る |
+| [test-pr-comments.sh](pr-comments/tests/test-pr-comments.sh) | 上の2つを試す |
+
 ## pr-ready/
 
 [pr-ready.yml](../workflows/pr-ready.yml) が使います。
@@ -114,7 +138,8 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 | ファイル | 内容 |
 | --- | --- |
 | [update-pr-ready.sh](pr-ready/update-pr-ready.sh) | 開いている PR を調べ、CI と AI の作業が終わった PR に、「PR_確認待ち」か「PR_確認不要」を付ける（複数の PR に付く）。条件を満たさなくなった PR からは外す |
-| [test-pr-ready.sh](pr-ready/tests/test-pr-ready.sh) | 上のスクリプトと、`ai-review.yml` との食い違いを試す |
+| [clear-working-labels.sh](pr-ready/clear-working-labels.sh) | AI の作業が終わった PR から「PR_AIレビュー中」と「PR_AI修正中」を外す。AI を動かす3つのワークフローも使う |
+| [test-pr-ready.sh](pr-ready/tests/test-pr-ready.sh) | 上のスクリプトと、ほかのワークフローとの食い違いを試す |
 
 ## pr-impact/
 
@@ -160,7 +185,7 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 | [save-metrics.sh](record-metrics/save-metrics.sh) | `save` | 暗号化した文章を除き、数字を `metrics` ブランチに残す |
 | [send-metrics.sh](record-metrics/send-metrics.sh) | `send` | 暗号化した文章を開き、数字と一緒に Langfuse に送る |
 | [build-trace.jq](record-metrics/build-trace.jq)、[build-scores.jq](record-metrics/build-scores.jq) | `send-metrics.sh` | 数字と文章を、Langfuse が受け取る形に直す |
-| [test-record-metrics.sh](record-metrics/tests/test-record-metrics.sh) | なし（CI と手元で実行する） | 上のファイルと、使用量を残す4つのワークフローを試す |
+| [test-record-metrics.sh](record-metrics/tests/test-record-metrics.sh) | なし（CI と手元で実行する） | 上のファイルを試す |
 
 ## codeql-issues/
 
@@ -190,9 +215,12 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 | [setup-repository.sh](setup-repository/setup-repository.sh) | GitHub の設定を、決めた内容と比べる。`--apply` を付けると、違うものを直す。足りないシークレットと変数も表示する |
 | [test-setup-repository.sh](setup-repository/tests/test-setup-repository.sh) | 比べるだけのときは何も変えないことと、足りない設定だけを作ることを試す |
 
-## ここに出さない処理
+## Claude が動いた後の処理
 
-`ai-implement.yml` の `implement` ジョブ、`ai-fix.yml` の `fix` ジョブ、`ai-review.yml` の `review` ジョブで **Claude が動いた後**の処理は、ワークフローに直接書きます。`implement` と `fix` の Claude は作業フォルダのファイルを書き換えられるため、ここのスクリプトを呼ぶと、検査の中身を変えられるおそれがあります。`review` の Claude は読むだけですが、同じ書き方にそろえます。`publish` ジョブは `main` を新しく取り出して動くので、この問題はありません。
+自動実装、自動修正、競合の解消の Claude は、作業フォルダのファイルを書き換えられます。作業フォルダのスクリプトを呼ぶと、検査の中身を変えられているおそれがあります。
+
+- **Claude が動いた後のステップ**: `claude-output/` のスクリプトを GitHub から取り直して使うか、ワークフローに直接書きます（理由は [infra-0033](../../docs/adr/infra-0033-claude-output-scripts.md)）。
+- **`publish` ジョブ**: `main` を新しく取り出して動くので、ここのスクリプトをそのまま呼びます。
 
 ## 試し方
 

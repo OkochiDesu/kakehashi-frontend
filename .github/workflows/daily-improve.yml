@@ -155,20 +155,8 @@ jobs:
           JOB_TOKEN: ${{ github.token }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
-          if [ -z "$RESULT" ] || [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
-            echo "::error::Claude の答えかトークンが空のため、中止しました"
-            exit 1
-          fi
-          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
-            encoded=$(printf '%s' "$token" | base64 -w0)
-            case "$RESULT" in
-              *"$token"* | *"$encoded"*)
-                echo "::error::Claude の答えにトークンが含まれているため、中止しました。トークンを無効にして作り直してください"
-                exit 1
-                ;;
-            esac
-          done
-          echo "proposal=$(jq -c . <<< "$RESULT")" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/claude-output/save-result.sh "$RUNNER_TEMP/proposal.json"
+          echo "proposal=$(jq -c . "$RUNNER_TEMP/proposal.json")" >> "$GITHUB_OUTPUT"
           jq -r 'map(select(.type == "result")) | last | "API の料金に換算した使用量（実際の請求ではない）: $\(.total_cost_usd | tonumber)"' "$EXECUTION_FILE" >> "$GITHUB_STEP_SUMMARY"
 
   create:

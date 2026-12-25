@@ -14,7 +14,7 @@
 #        CI の失敗を直したときは、検査をゆるめていないように、設定のファイルを1つも含まないことを確かめる … scripts/config-files/filter-config-files.sh
 #     4. 指摘に1件ずつ返信する。直した AI の指摘は解決済みにする。人間が書き込んだ指摘は、人間が解決する
 #        レビューの本文と PR のコメントへの返信には、どれへの返信かを示す HTML コメントを付ける。select-findings.sh が返信済みかを調べるのに使う
-#        CI の失敗への返信には、CI の実行の番号の HTML コメントを付ける。select-findings.sh が直した回数を数えるのに使う
+#        CI の失敗への返信には、CI の実行の番号の HTML コメントを付ける。collect-ci-failure.sh が直した回数を数えるのに使う
 #        CI の失敗を直さなかったとき（push する変更がない）は、ラベル CI_LABEL を付ける。CI は動き直さず、人間が直すため
 #   結果: 返信できなかった指摘があれば、残りに返信した後で終了コード 1 にする
 #
@@ -31,10 +31,8 @@ findings="$RUNNER_TEMP/findings/findings.json"
 result="$handoff/result.json"
 patch="$handoff/changes.patch"
 
-status=0
-grep -rqaE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$handoff" || status=$?
-if [ "$status" != 1 ]; then
-  echo "::error::成果物に、トークンや秘密鍵のような文字列が含まれているか、調べられなかったため、中止しました"
+if ! reason=$(bash "$(dirname "$0")/../claude-output/find-secrets.sh" --shapes-only "$handoff"); then
+  echo "::error::成果物に、${reason:-問題がある}ため、中止しました"
   exit 1
 fi
 

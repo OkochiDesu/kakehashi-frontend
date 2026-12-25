@@ -52,9 +52,8 @@ head_moved() { [ "$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
 
 [ -f "$result" ] && [ -f "$patch" ] || give_up "解消の途中で止まりました。実行ログで理由を確かめてください。"
 
-status=0
-grep -rqaE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$handoff" || status=$?
-[ "$status" = 1 ] || give_up "結果に、トークンや秘密鍵のような文字列が含まれているか、調べられなかったため、push しませんでした。" 1
+reason=$(bash "$(dirname "$0")/../claude-output/find-secrets.sh" --shapes-only "$handoff") \
+  || give_up "結果に、${reason:-問題がある}ため、push しませんでした。" 1
 
 if head_moved; then
   echo "::notice::解消している間に新しい push があったため、やめました。新しい版の CI が始まると、調べ直します"

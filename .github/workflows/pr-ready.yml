@@ -13,10 +13,12 @@
 #             PR の作成、push、下書きの解除と、main への push では、競合の確認が終わったときに動く。
 #             PR の会話欄へのコメント。または手動の実行
 #     │
-#   [update]  開いている PR をすべて調べ、ラベルを付け外しする。権限は PR と Issue への書き込みと、検査の結果の読み取り
+#   [update]  開いている PR をすべて調べ、ラベルを付け外しする。権限は PR と Issue への書き込みと、検査の結果と Actions の実行の読み取り
 #     1. リポジトリ（main）を取得する
-#     2. PR ごとに、CI と AI の作業が終わったかを調べ、「PR_確認待ち」（人間が見る）か「PR_確認不要」（自動マージの対象）を付ける … scripts/pr-ready/update-pr-ready.sh
-#     3. 影響レベル（「PR_影響小」「PR_影響中」「PR_影響大」）を付ける … scripts/pr-impact/update-impact-label.sh
+#     2. PR ごとに、CI と AI の作業が終わったかを調べ、「PR_確認待ち」（人間が見る）か「PR_確認不要」（自動マージの対象）を付ける。
+#        CI の失敗も指摘も残っていない PR から「PR_AI対応不可」を外す … scripts/pr-ready/update-pr-ready.sh
+#     3. AI の作業が終わったのに残っている「PR_AIレビュー中」と「PR_AI修正中」を外す … scripts/pr-ready/clear-working-labels.sh
+#     4. 影響レベル（「PR_影響小」「PR_影響中」「PR_影響大」）を付ける … scripts/pr-impact/update-impact-label.sh
 #     │ 「PR_確認不要」の PR があるか
 #   [merge]   リポジトリの変数 AUTO_MERGE が on で、「PR_確認不要」の PR があるときだけ動く。権限は PR への書き込みと、マージ専用の App の鍵
 #     1. リポジトリ（main）を、履歴ごと取得する
@@ -67,6 +69,8 @@ jobs:
     outputs:
       small: ${{ steps.ready.outputs.found }}
     permissions:
+      # AI が動いているかを読む
+      actions: read
       # 検査（CI のジョブ「check」）の結果を読む
       checks: read
       contents: read
@@ -87,12 +91,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
           READY_LABEL: PR_確認待ち
           SKIP_LABEL: PR_確認不要
+          STUCK_LABEL: PR_AI対応不可
           REVIEWER: kakehashi-reviewer[bot]
           MAX_REVIEWS: 2
           MANUAL_MARKER: "<!-- ai-review: manual -->"
         run: bash .github/scripts/pr-ready/update-pr-ready.sh
 
-      # 前のステップが一部の PR で失敗しても、影響レベルは付ける
+      # 前のステップが一部の PR で失敗しても、残りのラベルは付け外しする
+      - name: AI が動いていないのに残っている、作業中のラベルを外す
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVIEWING_LABEL: PR_AIレビュー中
+          FIXING_LABEL: PR_AI修正中
+        run: bash .github/scripts/pr-ready/clear-working-labels.sh
+
       - name: 影響レベルのラベルを付ける
         if: ${{ !cancelled() }}
         env:
@@ -172,7 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STATE_LABELS: PR_確認待ち,PR_確認不要,PR_AI対応不可,PR_競合あり
+          STATE_LABELS: PR_確認待ち,PR_確認不要,PR_AIレビュー中,PR_AI修正中,PR_AI対応不可,PR_競合あり
           HUMAN_LABEL: PR_人間マージ
           AUTO_LABEL: PR_自動マージ
           IMPACT_LABELS: PR_影響小,PR_影響中,PR_影響大

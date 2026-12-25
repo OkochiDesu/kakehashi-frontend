@@ -60,6 +60,7 @@ if (cd "$root" && bash "$scripts/build-map.sh" "$real" > "$work/out" 2>&1); then
   check "このリポジトリの地図を作れる" 0 0
   w=.github/workflows s=.github/scripts
   check "ワークフローから、呼び出すシェルへ、ジョブの名前付きで矢印を引く" select "$(edge "$real" $w/ai-fix.yml $s/ai-fix/select-findings.sh)"
+  check "Claude が動いた後に取り直すシェルにも、矢印を引く" fix "$(edge "$real" $w/ai-fix.yml $s/claude-output/check-handoff.sh)"
   check "workflow_run を、ワークフローの間の矢印にする" "実行後に起動" "$(edge "$real" $w/ci.yml $w/ai-review.yml)"
   check "開始時に動く workflow_run（types が requested だけ）は、ラベルを分ける" "開始時に起動" "$(edge "$real" $w/ci.yml $w/pr-conflict-scan.yml)"
   check "repository_dispatch を、ワークフローの間の矢印にする" "依頼" "$(edge "$real" $w/pr-conflict-scan.yml $w/ai-resolve-conflict.yml)"
@@ -68,6 +69,7 @@ if (cd "$root" && bash "$scripts/build-map.sh" "$real" > "$work/out" 2>&1); then
   check "同じフォルダのシェルを、名前だけで呼ぶときも、矢印を引く" 使う "$(edge "$real" $s/ai-implement/confirm-start.sh $s/ai-implement/set-status.sh)"
   check "ほかのフォルダのシェルを呼ぶときも、矢印を引く" 使う "$(edge "$real" $s/codeql-issues/sync-issues.sh $s/ai-implement/set-status.sh)"
   check "sh ではない道具（awk、jq）にも、矢印を引く" "使う 使う" "$(edge "$real" .claude/hooks/require-gh-ai.sh .claude/hooks/strip-text.awk) $(edge "$real" $s/project-map/build-map.sh $s/project-map/collect.jq)"
+  check "jq の include にも、矢印を引く" "使う 使う" "$(edge "$real" $s/record-metrics/summarize-pr.jq $s/pr-comments/pr-comments.jq) $(edge "$real" $s/ai-fix/select-findings.sh $s/pr-comments/pr-comments.jq)"
   # setup-repository.sh は、管理者が手元で実行するので、呼び出し元がない
   check "シェルと hook には、すべて呼び出し元がある（ないときは、つながりの読み取り漏れか、使われていないファイル）" "" \
     "$(map "$real" '[.edges[].to] as $called | [.nodes[] | .id | select(test("^\\.github/(scripts|actions)/|^\\.claude/(hooks|scripts)/") and . != ".github/scripts/setup-repository/setup-repository.sh") | select(. as $id | $called | index($id) | not)] | join(",")')"

@@ -9,11 +9,12 @@
 #
 #   きっかけ: ai-implement.yml の publish ジョブ。implement ジョブの成果物を受け取った後
 #     1. トークンや秘密鍵の形をした文字列があれば、公開せずに止める
-#     2. 変更がなければ、Issue で知らせて終わる
+#     2. 変更がなければ、確認が必要な点から Issue を作り、元の Issue で知らせて終わる
 #     3. Claude に変えさせないファイルの変更があれば止める … scripts/config-files/filter-config-files.sh
 #     4. コミットして push し、PR を作る
 #     5. 確認が必要な点から Issue を作り、PR で知らせる … create-followup-issues.sh
-#   結果: PR の URL を、ステップの出力 pr_url に書く。3で止めたときは、理由を reason に書く。確認用の Issue を作れなかったときは、PR を作った後で終了コード 1 にする
+#   結果: PR の URL を、ステップの出力 pr_url に書く。2で続きをすべて別の Issue に引き継げたときは、handed_over に true を書く（finish ジョブが元の Issue を閉じる）。
+#         3で止めたときは、理由を reason に書く。確認用の Issue を作れなかったときは、PR を作った後で終了コード 1 にする
 #
 # 使い方: bash .github/scripts/ai-implement/create-pr.sh
 # 使う環境変数: GH_TOKEN、ISSUE_NUMBER、BRANCH、BASE_BRANCH、RUNNER_TEMP と、GitHub Actions が用意する GITHUB_*
@@ -30,24 +31,11 @@ summary="$handoff/summary.md"
 names="$RUNNER_TEMP/names.txt"
 find "$handoff" > "$names"
 
-# 見つからなかったとき（grep の終了コードが 1）だけ先へ進む。読み取りに失敗したとき（2 以上）も止める
-stop_if_found() {
-  local message="$1" status=0
-  shift
-  grep -rqa "$@" || status=$?
-  if [ "$status" -eq 0 ]; then
-    echo "::error::${message}"
-    exit 1
-  elif [ "$status" -ne 1 ]; then
-    echo "::error::成果物を調べられなかったため、中止しました"
-    exit 1
-  fi
-}
-
 # トークンや秘密鍵の形をした文字列があれば、公開せずに止める（implement の検査との二重の確認）
-stop_if_found "成果物に、トークンや秘密鍵のような文字列が含まれているため、中止しました" \
-  -E 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' \
-  "$handoff" "$names"
+if ! reason=$(bash "$(dirname "$0")/../claude-output/find-secrets.sh" --shapes-only "$handoff" "$names"); then
+  echo "::error::成果物に、${reason:-問題がある}ため、中止しました"
+  exit 1
+fi
 
 # 先頭の「[AI]」と「要確認:」は、PR のタイトルでは重複するので除く
 title=$(gh issue view "$ISSUE_NUMBER" --json title --jq '.title')
@@ -65,17 +53,42 @@ create_followups() {
 
 if [ ! -s "$patch" ]; then
   create_followups "ファイルの変更なし"
+  # 次のどれかなら、引き継いだことにせず、元の Issue を開いたままにする（理由は .github/docs/ai-implement.md の「確認用の Issue」）
+  #   - 続きの Issue を1件でも作れていない
+  #   - Claude が要約を書かずに終わった（no-summary）
+  #   - CodeQL のアラートの Issue
+  #   - 「Issue_Workflows実行依頼」が付いている。start ジョブが外した後に付け直されたもので、次の実行が待っている
+  #   - 本文とラベルを読めず、上の2つか分からない。止めずに、続きの Issue の一覧を元の Issue に残す
+  handed_over=false
+  if [ "$followup_failed" = 0 ] && [ ! -e "$handoff/no-summary" ] && grep -q '^- http' "$followup_comment" && ! grep -q '^- ほかにも' "$followup_comment"; then
+    if issue=$(gh issue view "$ISSUE_NUMBER" --json body,labels); then
+      if jq -e '((.body // "") | contains("<!-- codeql-alert:") | not) and all(.labels[]; .name != "Issue_Workflows実行依頼")' <<< "$issue" > /dev/null; then
+        handed_over=true
+      fi
+    else
+      echo "::warning::Issue #${ISSUE_NUMBER} の本文とラベルを読めなかったため、閉じずに残します"
+    fi
+  fi
   comment="$RUNNER_TEMP/comment.md"
   {
     echo "AI が作業しましたが、ファイルの変更はありませんでした。"
     echo
+    if [ -e "$handoff/no-summary" ]; then
+      echo "Claude が最後の要約を書かずに終わったため、作業が途中の可能性があります。頼んだ作業が残っていないかを確かめてください。"
+      echo
+    fi
     if [ -s "$followup_comment" ]; then
       cat "$followup_comment"
+      if [ "$handed_over" = true ]; then
+        echo
+        echo "続きを上の Issue に引き継いだので、この Issue は閉じます。引き継がれていない作業があれば、この Issue を開き直し、本文を残りの作業だけに直してから、「Issue_Workflows実行依頼」ラベルを付けてください。"
+      fi
     else
       echo "Issue の内容を見直し、「Issue_Workflows実行依頼」ラベルをもう一度付けてください。"
     fi
   } > "$comment"
   gh issue comment "$ISSUE_NUMBER" --body-file "$comment"
+  if [ "$handed_over" = true ]; then echo "handed_over=true" >> "$GITHUB_OUTPUT"; fi
   exit "$followup_failed"
 fi
 

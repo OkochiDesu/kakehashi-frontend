@@ -80,7 +80,7 @@ git grep -nE 'OkochiDesu|okochidesu|kakehashi|Iv23li' -- ':!docs/adr'
 | `.github/scripts/project-map/collect.jq`、`docs/map/extra.json` | 構成の地図の、アプリの部分 | Vue と TypeScript のファイル |
 | `CLAUDE.md`、`README.md`、`docs/rules/testing.md` | アプリの説明と、テストの決まり | Nuxt の説明 |
 | `.github/scripts/*/tests/` | 試験が例に使う、アプリのファイルの名前 | `test/` の `.test.ts` など |
-| `ai-*.yml` の `known(` の行 | 記録に名前を出すコマンドの一覧 | `pnpm` と `node` |
+| `.github/scripts/claude-output/usage.jq` の `known(` の行 | 記録に名前を出すコマンドの一覧 | `pnpm` と `node` |
 | `.github/docs/` の `ci.md`、`dependency-cache.md`、`pr-impact.md` | 開発ツール、ライブラリの配布元、テストの場所の説明 | pnpm と `test/` |
 
 アプリの言語だけに関わる ADR と文書は、新しいリポジトリには当てはまらないので消します。

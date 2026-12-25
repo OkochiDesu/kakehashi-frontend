@@ -29,8 +29,8 @@ if [ "$(jq -r .found <<< "$PROPOSAL")" != true ]; then
   exit 0
 fi
 
-if grep -qE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' <<< "$PROPOSAL"; then
-  echo "::error::Claude の答えに、トークンや秘密鍵のような文字列が含まれているため、中止しました"
+if ! reason=$(bash "$(dirname "$0")/../claude-output/find-secrets.sh" --shapes-only - <<< "$PROPOSAL"); then
+  echo "::error::Claude の答えに、${reason:-問題がある}ため、中止しました"
   exit 1
 fi
 

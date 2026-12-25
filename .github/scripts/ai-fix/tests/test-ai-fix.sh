@@ -108,6 +108,8 @@ check "知らない人の頼みは、参考にも入れない" 0 "$(grep -cE '�
 echo '[]' > "$work/comments.json"; echo '[]' > "$work/reviews.json"
 { talk false owner:User:1; talk true owner:User:2; } | threads; { cat "$work/threads.json"; talk false owner:User:3 | jq -s '{data: {repository: {pullRequest: {reviewThreads: {nodes: .}}}}}'; } > "$work/two.json"; mv "$work/two.json" "$work/threads.json"
 selected "複数ページの指摘を集める" true 2
+talk false kakehashi-reviewer:Bot:指摘 "owner:User:Claude Code からの返信です。直しました" | threads; selected "人間のアカウントで Claude が返信した行の指摘には、もう一度対応しない" false 0
+talk false kakehashi-reviewer:Bot:指摘 "owner:User:Claude Code からの返信です。直しました" owner:User:まだ直っていない | threads; selected "その後に持ち主が書いていれば、対応する" true 1
 : | threads
 review() { jq -n --arg login "$1" --arg type "$2" --arg state "$3" --arg body "$4" '[{id: 55, state: $state, body: $body, user: {login: $login, type: $type}}]' > "$work/reviews.json"; }
 review owner User COMMENTED "全体に短く"; selected "持ち主が本文に書いた指摘に対応する" true 1
@@ -144,7 +146,11 @@ check "対応しない PR では、理由とファイルと見た版を PR に�
 echo '[{"filename":"a","previous_filename":".github/workflows/a.yml"}]' > "$work/files.json"; selected "Claude に変えさせないファイルを動かす PR には対応しない" false 1
 files docs/github.md
 pr '.author.login = "owner"'; selected "人間が作った PR には対応しない" false 1
+ai_findings() { sed -n 's/^ai_findings=//p' "$GITHUB_OUTPUT"; }
 check "人間が作った PR では、その理由を PR に書く" true "$(notice | grep -q 'kakehashi-ai\[bot\] が作ったものではない' && echo true)"
+check "人間の指摘だけなら、ラベルを付けさせない" false "$(ai_findings)"
+talk false kakehashi-reviewer:Bot:直して owner:User:お願い | threads; selected "人間が作った PR では、AI レビューの指摘にも対応しない" false 1
+check "AI レビューの指摘が残っていれば、ラベルを付けさせる" true "$(ai_findings)"
 files .github/workflows/a.yml; threads < /dev/null; pr; selected "対応しない PR でも、指摘がなければ何も書かない" false 0
 check "指摘がなければ、理由を出さない" "" "$(notice)"
 talk false owner:User:直して | threads; files docs/github.md
@@ -191,11 +197,11 @@ pr; echo '[]' > "$work/comments.json"
 missing=""
 for step in "アプリのビルドとテストを行う" "文書のリンク切れと、目次への載せ忘れを調べる"; do grep -qF -- "- name: $step" "$workflows/ci.yml" || missing="$missing $step"; done
 check "直せるステップの名前が、ci.yml にある" "" "$missing"
-check "試験の直せるステップの名前が、select-findings.sh と同じ" 1 "$(grep -cF 'fixable_steps=("アプリのビルドとテストを行う" "文書のリンク切れと、目次への載せ忘れを調べる")' "$scripts/select-findings.sh")"
+check "試験の直せるステップの名前が、collect-ci-failure.sh と同じ" 1 "$(grep -cF 'fixable_steps=("アプリのビルドとテストを行う" "文書のリンク切れと、目次への載せ忘れを調べる")' "$scripts/collect-ci-failure.sh")"
 
 echo "--- push と返信"
 git init -q --bare "$work/origin.git"; git init -q -b main "$work/repo"; cd "$work/repo" || exit 1
-git remote add origin "$work/origin.git"; git -C "$work/origin.git" config uploadpack.allowAnySHA1InWant true
+git remote add origin "$work/origin.git"; git --git-dir="$work/origin.git" config uploadpack.allowAnySHA1InWant true
 mkdir -p .github/workflows; echo main > a.txt; echo x > gone.txt; echo x > .github/x; echo x > .github/workflows/x.yml; git add -A; git commit -qm init; git push -q origin main
 git switch -qc pr; echo pr > a.txt; git commit -qam pr; HEAD_SHA=$(git rev-parse HEAD); export HEAD_SHA
 save() { git add -A; git diff --cached --binary HEAD > "$work/tmp/handoff/changes.patch"; git reset -q --hard; }
@@ -216,7 +222,7 @@ apply() { # apply <説明> <期待する終了コード> <patch>
   bash "$scripts/apply-fix.sh" > "$work/out" 2>&1
   check "$1" "$2" "$?"
 }
-pushed() { git -C "$work/origin.git" "$@"; }
+pushed() { git --git-dir="$work/origin.git" "$@"; }
 has() { if grep -qF -- "$1" "$work/log"; then echo あり; else echo なし; fi; }
 pr ".headRefOid = \"$HEAD_SHA\""; result
 apply "直して push し、返信する" 0 "$work/good.patch"
@@ -261,12 +267,9 @@ result; pr '.headRefOid = "newer"'; apply "新しい push があれば止める"
 check "新しい push があるときは、何も書き込まない" "$HEAD_SHA/" "$(pushed rev-parse feat/a)/$(cat "$work/log")"
 
 echo "--- ワークフローとスクリプトの食い違い"
-scan() { awk '/- name: 成果物にトークンが含まれていないか/ { p=1 } /- name: publish ジョブに渡す/ { p=0 } p' "$workflows/$1"; }
-check "成果物の検査は、ai-implement.yml と同じ" "$(scan ai-implement.yml | cksum)" "$(scan ai-fix.yml | cksum)"
 # allowed_bots を指定すると auto mode にならず、ファイルの書き換えが拒否される（infra-0016）
 check "AI レビューの指摘と、kakehashi-ai が push した版の CI の失敗の、どちらでも Claude を動かせる" 1 "$(grep -cE '^ +allowed_bots: kakehashi-reviewer,kakehashi-ai$' "$workflows/ai-fix.yml")"
 check "Claude に auto mode を指定する" 1 "$(grep -cE '^ +--permission-mode auto$' "$workflows/ai-fix.yml")"
-[ -n "$(scan ai-fix.yml)" ]; check "比べる部分を取り出せている" 0 "$?"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "すべて期待どおり"; else echo "${failures}件が期待と違う"; exit 1; fi

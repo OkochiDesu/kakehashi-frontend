@@ -30,6 +30,9 @@
 - name: "Issue_PR作成済み"
   color: "#c2e0c6"
   description: "PR ができた。続きは PR で確認する"
+- name: "Issue_引き継ぎ済み"
+  color: "#c5def5"
+  description: "ファイルを変えずに終わり、続きを別の Issue に引き継いだ。引き継ぎ先はコメントにある"
 
 # Issue の種類
 - name: "Issue_毎日の改善"
@@ -37,6 +40,12 @@
   description: "毎日の改善で AI が作った Issue。実装は自動で始まる"
 
 # PR の状態（pr-ready.yml、ai-fix.yml、pr-conflict-scan.yml、ai-resolve-conflict.yml）
+- name: "PR_AIレビュー中"
+  color: "#fbca04"
+  description: "AI がレビューしている。終わるまで待つ"
+- name: "PR_AI修正中"
+  color: "#fef2c0"
+  description: "AI が、指摘、CI の失敗、main との競合のどれかを直している。終わるまで待つ"
 - name: "PR_確認待ち"
   color: "#0e8a16"
   description: "CI と AI の作業が終わった。人間が確認してマージする"
@@ -60,7 +69,7 @@
   description: "ワークフロー、スクリプト、アプリ本体など。マージした後も残る"
 - name: "PR_AI対応不可"
   color: "#d93f0b"
-  description: "CI の失敗を AI が直さなかった。人間か手元の Claude Code が直す"
+  description: "CI の失敗か AI レビューの指摘を、AI が直さない。人間か手元の Claude Code が直す"
 - name: "PR_競合あり"
   color: "#b60205"
   description: "main と競合していて、AI が解消しない。人間か手元の Claude Code が解消する"

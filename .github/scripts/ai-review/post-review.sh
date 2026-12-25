@@ -24,17 +24,15 @@
 #               MANUAL_MARKER（手動の実行のレビューの本文の最後に入れる HTML コメント）と、GitHub Actions が用意する GITHUB_* と RUNNER_TEMP
 #
 # 前提
-#   - 本文の見出し「### 差分にない行への指摘」は変えない。ai-fix/select-findings.sh と pr-ready/update-pr-ready.sh が、この文字列で指摘の有無を調べるため
+#   - 本文の見出し「### 差分にない行への指摘」は変えない。pr-comments/pr-comments.jq の has_findings_in_body が、この文字列で指摘の有無を調べるため
 set -euo pipefail
 
 handoff="$RUNNER_TEMP/handoff"
 review="$handoff/review.json"
 
 # 差分はすでに公開されているので、Claude が書いたものだけを調べる
-status=0
-grep -qE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$review" || status=$?
-if [ "$status" != 1 ]; then
-  echo "::error::レビューの結果に、トークンや秘密鍵のような文字列が含まれているか、調べられなかったため、中止しました"
+if ! reason=$(bash "$(dirname "$0")/../claude-output/find-secrets.sh" --shapes-only "$review"); then
+  echo "::error::レビューの結果に、${reason:-問題がある}ため、中止しました"
   exit 1
 fi
 

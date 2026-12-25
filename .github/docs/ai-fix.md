@@ -10,7 +10,7 @@ flowchart TD
     M(["手動実行(pr_number指定)"]) --> S
     CIF(["PR の CI（ci.yml）が失敗"]) --> S
     S -- いいえ --> Skip(["何もしない"])
-    S -- "対応しない PR に\n指摘がある" --> U["ジョブ: notify-unsupported\n(PR への書き込み)\n理由を PR のコメントに書く。\n前のコメントがあれば書き直す"]
+    S -- "対応しない PR に\n指摘がある" --> U["ジョブ: notify-unsupported\n(PR と Issue への書き込み)\n理由を PR のコメントに書く。\nAI の指摘が残っていれば、\n「PR_AI対応不可」を付ける"]
     S -- はい --> F["ジョブ: fix\n(読み取りのみ)\nClaude が指摘を確かめて直し、\n別の Claude が1回確かめる"]
     F -->|変更内容と返信のファイルだけを渡す| P["ジョブ: publish\n(kakehashi-ai の権限で書き込む)\n※Claudeは動かさない\nPR のブランチに push し、1件ずつ返信する"]
     P --> CI(["CI → ai-review.yml"])
@@ -28,7 +28,9 @@ flowchart TD
 - `main` 向けである
 - Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../../docs/adr/infra-0020-ai-config-changes.md)）
 
-対応しない PR に、返信していない指摘があるときは、理由と次にすることを、PR の会話欄に `github-actions[bot]` が書きます。コメントは1つの PR に1つだけで、指摘が付くたびに書き直します。
+対応しない PR に、返信していない指摘があるときは、理由と次にすることを、PR の会話欄に `github-actions[bot]` が書きます。コメントは1つの PR に1つだけで、指摘が付くたびに書き直します。AI レビューの指摘が残っていれば、ラベル「PR_AI対応不可」も付けます。
+
+直している間は、PR に「PR_AI修正中」が付きます（[付け外しの仕組み](pr-ready.md#ai-が作業中のラベル)）。
 
 ### 対応する指摘
 
@@ -69,7 +71,7 @@ flowchart TD
 | 人間が作った PR の失敗 | 何も書かない。CI の結果は PR の画面に出るので、手元で直す |
 
 - **やり直すとき**: `ai-fix.yml` の実行ログの「Re-run all jobs」を押します。「Run workflow」は指摘を集めるので、CI の失敗は直りません。
-- **ラベルが外れるとき**: CI が成功すると外れます（`clear-ci-label` ジョブ）。
+- **ラベルが外れるとき**: CI が成功し、AI レビューの指摘にすべて返信が付くと、`pr-ready.yml` が外します。片方が残っている間は外れません。
 
 ## 設計の理由
 

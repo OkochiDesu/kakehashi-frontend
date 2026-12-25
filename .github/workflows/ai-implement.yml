@@ -19,10 +19,11 @@
 #     3. 開発ツールを入れる     … actions/setup-toolchain/action.yml
 #     4. Claude Code で成果物を作る。ビルドとテストの成功を確かめさせる
 #        別の Claude が変更を確かめる（最大2往復） … .claude/agents/goldfish-review.md
-#     5. 使用量とレビューの回数を記録する。使用量と使った道具は、暗号化したやり取りの文章と一緒に、評価の記録のためにファイルでも残す（record-metrics.yml が集める）
-#     6. 変更内容と要約をファイルにまとめる
-#     7. 成果物にトークンが含まれていないか調べる
-#     8. publish ジョブに渡す
+#     5. Claude の答えを調べるスクリプトを、GitHub から取り直す（作業フォルダのものは、Claude が書き換えられるため）
+#     6. 使用量とレビューの回数を記録する。評価の記録のために、暗号化したやり取りの文章と一緒にファイルでも残す … scripts/claude-output/write-usage.sh（record-metrics.yml が集める）
+#     7. 変更内容と要約をファイルにまとめる
+#     8. 成果物にトークンが含まれていないか調べる … scripts/claude-output/check-handoff.sh
+#     9. publish ジョブに渡す
 #     │ 変更内容、要約、確認が必要な点のファイルだけを渡す
 #   [publish]    GitHub に書き込む。Claude は動かさない
 #     1. GitHub App のトークンを作る
@@ -30,7 +31,7 @@
 #     3. コミットして PR を作る       … scripts/ai-implement/create-pr.sh
 #        確認が必要な点があれば Issue を作る … scripts/ai-implement/create-followup-issues.sh
 #     │
-#   [finish]     ラベルを「Issue_PR作成済み」か「Issue_確認待ち」に変える。失敗したときは、元の Issue に知らせる
+#   [finish]     ラベルを「Issue_PR作成済み」「Issue_引き継ぎ済み」「Issue_確認待ち」のどれかに変える。続きを別の Issue に引き継いだときは、元の Issue を閉じる。失敗したときは、元の Issue に知らせる
 #
 # 前提
 #   - main からしか使えない Environment を2つ作り、シークレットを登録する（手順は docs/notes/github-actions.md）
@@ -187,6 +188,7 @@ jobs:
             - ワークフロー（.github/workflows/）など、AI に変更させないファイルがあります。変更を終えたら `git add -N . && git diff --name-only HEAD | bash .github/scripts/config-files/filter-config-files.sh human-only` を実行し、何も出ないことを確かめてください。出たファイルは元に戻し、必要だった変更を .ai/followups/ に書いてください。1つでも含まれていると、PR は作られません。
             - Issue に「回答欄」があれば、チェックの付いた選択肢と補足が人間の決定です。それに従ってください。
             - Issue の内容が曖昧で判断できない点、今回は対応しないと判断したこと、作業中に見つけた Issue の範囲外のバグは、推測で埋めずに、1件につき1つのファイルを .ai/followups/1.md、.ai/followups/2.md のように作って書いてください。形式は .github/followup-issue.md に合わせ、見出しは変えないでください。「回答欄」は人間が記入する場所なので、選択肢の名前だけを書き換え、チェックは付けず、補足も空のままにしてください。後続の処理が、1つのファイルから1つの Issue を作ります。書くことがなければ、ファイルを作らないでください。
+            - ファイルを1つも変更せずに .ai/followups/ を書いたときは、元の Issue は自動で閉じます。Issue で頼まれた作業のうち、残っているものをすべて .ai/followups/ のどれかに含めてください。
             - レビューの前に `mise run build` を実行し、ビルドとテストが成功することを確かめてください。失敗を直せないときは、理由を要約の「見てほしい点」に書いてください。
             - ファイルを変更したら、要約を書く前に、次の「レビュー」を行ってください。ファイルを変更していなければ、行いません。
             - 最後に、作業内容の要約を .ai/summary.md に Markdown で書いてください。見出しは「見てほしい点」「変更したファイル」「やったこと」「別の Claude によるレビュー」の4つにしてください。「見てほしい点」には、この PR をマージしてよいかを決めるために見てほしいことだけを、重要な順に書いてください。なければ「なし」と書いてください。マージした後に人間が決めることや、次の作業が必要になることは、ここではなく .ai/followups/ に書いてください（PR をマージすると見えなくなり、次の作業につながらないため）。選択肢の報告を頼まれたときも同じです。
@@ -208,6 +210,20 @@ jobs:
             --permission-mode auto
             --disallowedTools "Bash(git commit:*),Bash(git push:*),Bash(gh:*),Edit(./.github/workflows/**),Write(./.github/workflows/**),Edit(./.github/actions/**),Write(./.github/actions/**),Edit(./.claude/settings*.json),Write(./.claude/settings*.json),Edit(./.claude/hooks/**),Write(./.claude/hooks/**)"
 
+      # Claude は作業フォルダのファイルを書き換えられるので、この後の検査と記録には使わない。このワークフローと同じ版を、GitHub から取り直す
+      - name: Claude の答えを調べるスクリプトを取り直す
+        id: scripts
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.workflow_sha }}
+        shell: bash
+        run: |
+          dir=$(mktemp -d)
+          gh api "repos/${GITHUB_REPOSITORY}/tarball/${VERSION}" \
+            | tar -xz -C "$dir" --strip-components=4 --wildcards '*/.github/scripts/claude-output/*'
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
       # 上限やモデルを見直す材料にする。誰でも見られるので、数字だけを書く
       - name: 使用量とレビューの回数を記録する
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
@@ -225,117 +241,18 @@ jobs:
               "| API の料金に換算した使用量（実際の請求ではない） | $\($result.total_cost_usd | tonumber) |"
           ' "$EXECUTION_FILE" >> "$GITHUB_STEP_SUMMARY"
 
-      # 数字と決まった語だけを書く。実行の記録には Claude が読んだ内容も入っているので、そのままでは残さない。
-      # 作業フォルダのファイルは Claude が書き換えられるので、この式は .github/scripts/ に出さず、4つのワークフローに同じものを書く
-      - name: 使用量を、評価の記録のためにファイルに書く
+      # 数字と決まった語だけを書く。文章は暗号化して足し、証明書（TRANSCRIPT_CERTIFICATE）が未設定なら残さない
+      - name: 使用量とやり取りの文章を、評価の記録のためにファイルに書く
         id: usage
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
         continue-on-error: true
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
-        run: |
-          jq '
-            # 一覧にない名前は other にする。Claude が決められる文字を、そのまま残さないため
-            def known($names): . as $name | if any($names[]; . == $name) then $name else "other" end;
-            def time: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$") then . else null end;
-            (map(select(.type == "result")) | last) as $result
-            | ([$result.permission_denials[]?.tool_use_id | strings | {key: ., value: true}] | from_entries) as $denied
-            | ([.[] | select(.type == "user") | (.timestamp | time) as $at | .message.content[]? | objects
-                | select(.type == "tool_result" and (.tool_use_id | type) == "string")
-                | {key: .tool_use_id, value: {at: $at, error: (.is_error == true)}}] | from_entries) as $results
-            | [.[] | select(.type == "assistant") | (.timestamp | time) as $at | .parent_tool_use_id as $caller
-                | .message.content[]? | objects | select(.type == "tool_use" and (.id | type) == "string")
-                | {
-                    id, caller: $caller,
-                    name: (.name | known(["Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "Skill", "StructuredOutput", "Task", "TodoWrite", "WebFetch", "WebSearch", "Write"])),
-                    command: (if .name == "Bash" then (.input.command? // "" | tostring | [scan("[^\\s]+")][0] // "" | split("/") | last // ""
-                      | known(["actionlint", "awk", "bash", "cat", "cd", "cp", "curl", "diff", "echo", "find", "gh", "git", "grep", "head", "jq", "ls", "mise", "mkdir", "mv", "node", "perl", "pnpm", "python3", "rm", "sed", "shellcheck", "sort", "tail", "wc"])) else null end),
-                    # 呼び出した別の Claude の種類
-                    agent: (if .name == "Agent" or .name == "Task" then .input.subagent_type? // "general-purpose" | known(["Explore", "Plan", "general-purpose", "goldfish-review"]) else null end),
-                    subagent: ($caller != null),
-                    status: (if $denied[.id] then "denied" elif $results[.id] == null then "unknown" elif $results[.id].error then "error" else "ok" end),
-                    started_at: $at,
-                    ended_at: $results[.id].at
-                  }][:300]
-            # 別の Claude が使った道具には、その Claude を呼び出した道具の番号（この一覧の何番目か。0 から）を付ける
-            | map(.id) as $ids
-            | map(.caller as $caller | del(.id, .caller) + {parent: ($ids | index($caller))}) as $tools
-            | {
-            workflow: "ai-implement",
-            finished_at: (now | todate),
-            run_id: (env.GITHUB_RUN_ID | tonumber),
-            version: env.GITHUB_SHA,
-            turns: ($result.num_turns | tonumber),
-            cost_usd: ($result.total_cost_usd | tonumber),
-            duration_ms: ($result.duration_ms | tonumber),
-            models: [$result.modelUsage // {} | keys[] | select(test("^claude-[a-z]+-[0-9]{1,2}(-[0-9]{1,8}){0,2}$"))],
-            tools: $tools
-          }' "$EXECUTION_FILE" > "$RUNNER_TEMP/usage.json"
-
-      # 文章も Langfuse で読めるように、プロンプト、返答、コマンドの全文を足す。ファイルを読んだ結果と、コマンドの出力は入れない。
-      # 成果物は誰でも取れるので、暗号化する。ここに置くのは閉めるための証明書だけで、開ける鍵は record-metrics.yml の send ジョブだけが使える
-      - name: やり取りの文章を暗号化して、使用量のファイルに足す
-        if: ${{ !cancelled() && steps.usage.outcome == 'success' && vars.TRANSCRIPT_CERTIFICATE != '' }}
-        continue-on-error: true
-        env:
+          SCRIPTS: ${{ steps.scripts.outputs.dir }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           CERTIFICATE: ${{ vars.TRANSCRIPT_CERTIFICATE }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           JOB_TOKEN: ${{ github.token }}
-        run: |
-          work=$(mktemp -d)
-          trap 'rm -rf "$work"' EXIT
-          prompt="$RUNNER_TEMP/claude-prompts/claude-prompt.txt"
-          [ -f "$prompt" ] || prompt=/dev/null
-          # inputs は、上の tools と同じ順に並べる
-          jq --rawfile prompt "$prompt" '
-            [.[] | select(.type == "assistant") | . as $message | .message.content[]? | objects
-              | . + {at: $message.timestamp, subagent: ($message.parent_tool_use_id != null), caller: $message.parent_tool_use_id}] as $blocks
-            | [$blocks[] | select(.type == "tool_use" and (.id | type) == "string")][:300] as $calls
-            | ($calls | map(.id)) as $ids
-            # 別の Claude が、呼び出した Claude に返した文章。ほかの道具の結果は、ファイルの中身などが入るので残さない
-            | ([.[] | select(.type == "user") | .message.content[]? | objects | select(.type == "tool_result" and (.tool_use_id | type) == "string")
-                | {key: .tool_use_id, value: (.content | if type == "array" then [.[] | objects | .text? | strings] | join("\n") elif type == "string" then . else "" end)}] | from_entries) as $answers
-            | (map(select(.type == "result")) | last) as $result
-            | {
-                prompt: $prompt[:100000],
-                output: (if $result.structured_output then ($result.structured_output | tojson) else ($result.result // "" | tostring) end)[:20000],
-                inputs: [$calls[] | .input | if type == "object" then
-                    with_entries(select((.key | IN("command", "file_path", "path", "pattern", "prompt", "skill")) and (.value | type) == "string") | .value |= .[:5000])
-                  else {} end],
-                answers: [$calls[] | if .name == "Agent" or .name == "Task" then $answers[.id] // "" | .[:20000] else null end],
-                replies: [$blocks[] | select(.type == "text" and (.text | type) == "string") | .caller as $caller | {at, subagent, parent: ($ids | index($caller)), text: .text[:20000]}][:300]
-              }' "$EXECUTION_FILE" > "$work/transcript.json"
-
-          # 秘密の値が混ざっていれば、文章は残さない。下の「トークンが含まれていないか調べる」と同じ方法で調べる
-          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
-            echo "::warning::トークンが空で調べられないため、文章は残しません"
-            exit 0
-          fi
-          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
-            printf '%s\n' "$token"
-            printf '%s' "$token" | base64 -w0
-            echo
-          done > "$work/patterns"
-          for option in tokens shapes; do
-            status=0
-            if [ "$option" = tokens ]; then
-              grep -qa -F -f "$work/patterns" "$work/transcript.json" || status=$?
-            else
-              grep -qaE 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$work/transcript.json" || status=$?
-            fi
-            # 見つからなかったとき（終了コードが 1）だけ先へ進む
-            if [ "$status" -ne 1 ]; then
-              echo "::warning::トークンや秘密鍵のような文字列があるか、調べられなかったため、文章は残しません"
-              exit 0
-            fi
-          done
-
-          printf '%s\n' "$CERTIFICATE" > "$work/certificate.pem"
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$work/transcript.json" -out "$work/transcript.cms" "$work/certificate.pem"
-          base64 -w0 "$work/transcript.cms" > "$work/transcript.txt"
-          jq --rawfile transcript "$work/transcript.txt" '. + {transcript: $transcript}' "$RUNNER_TEMP/usage.json" > "$work/usage.json"
-          mv "$work/usage.json" "$RUNNER_TEMP/usage.json"
+        run: bash "$SCRIPTS/write-usage.sh" ai-implement
 
       # 評価の記録（record-metrics.yml）が、名前の番号で PR と結び付ける
       - name: 使用量のファイルを残す
@@ -362,6 +279,8 @@ jobs:
               echo "> [!WARNING]"
               echo "> Claude が最後の要約を書かずに終わりました。作業が途中の可能性があり、別の Claude によるレビューの結果も確かめられません。変更をそのまま信用せず、この PR を閉じてから、Issue に「Issue_Workflows実行依頼」ラベルをもう一度付けて、作り直すことを勧めます。"
             } > "$out/summary.md"
+            # 変更がないときは PR を作らないので、create-pr.sh はこの目印を見て、元の Issue を閉じずに知らせる
+            : > "$out/no-summary"
           fi
 
           # コミットメッセージの種類。中身は publish ジョブが確かめる
@@ -377,62 +296,13 @@ jobs:
           git add -A
           git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" > "$out/changes.patch"
 
-      # 成果物は他人も見られ、ログと違って自動では伏せ字にならない。保存する前に調べて、含まれていれば止める
-      # 作業フォルダのファイルは Claude が書き換えられるので、この検査は .github/scripts/ に出さず、ここに書く
+      # 成果物は誰でも取れ、ログと違って自動では伏せ字にならない。保存する前に調べて、含まれていれば止める
       - name: 成果物にトークンが含まれていないか調べる
         env:
+          SCRIPTS: ${{ steps.scripts.outputs.dir }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           JOB_TOKEN: ${{ github.token }}
-        run: |
-          out="$RUNNER_TEMP/handoff"
-
-          # シンボリックリンクは拒否する。下の検索はリンク先を調べないが、保存するときはリンク先の中身が読まれるため
-          if [ -n "$(find "$out" ! -type f ! -type d)" ]; then
-            echo "::error::成果物に、通常のファイルではないもの（シンボリックリンクなど）が含まれているため、中止しました"
-            exit 1
-          fi
-
-          # 変更したファイルそのものも調べる（patch の中のバイナリは圧縮されていて検索できない）
-          mkdir -p "$RUNNER_TEMP/scan"
-          git checkout-index -a --prefix="$RUNNER_TEMP/scan/"
-
-          # トークンそのものと、base64 に変換したものを探す
-          patterns="$RUNNER_TEMP/patterns.txt"
-          if [ -z "$CLAUDE_TOKEN" ] || [ -z "$JOB_TOKEN" ]; then
-            echo "::error::トークンが空のため、調べられません"
-            exit 1
-          fi
-          for token in "$CLAUDE_TOKEN" "$JOB_TOKEN"; do
-            printf '%s\n' "$token"
-            printf '%s' "$token" | base64 -w0
-            echo
-          done > "$patterns"
-
-          # ファイル名も調べる（成果物をダウンロードした人に見えるため）
-          names="$RUNNER_TEMP/names.txt"
-          find "$out" > "$names"
-
-          # 見つからなかったとき（grep の終了コードが 1）だけ先へ進む。読み取りに失敗したとき（2 以上）も止める
-          stop_if_found() {
-            local message="$1" status=0
-            shift
-            grep -rqa "$@" || status=$?
-            if [ "$status" -eq 0 ]; then
-              echo "::error::${message}"
-              exit 1
-            elif [ "$status" -ne 1 ]; then
-              echo "::error::成果物を調べられなかったため、中止しました"
-              exit 1
-            fi
-          }
-
-          stop_if_found "成果物にトークンが含まれているため、中止しました。トークンを無効にして作り直してください" \
-            -F -f "$patterns" "$out" "$RUNNER_TEMP/scan" "$names"
-
-          # ほかのトークンや秘密鍵も、形で探す（publish の検査と同じ形。保存すると公開されるので、ここでも調べる）
-          stop_if_found "成果物に、トークンや秘密鍵のような文字列が含まれているため、中止しました" \
-            -E 'sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9_]{20}|github_pat_[A-Za-z0-9_]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' \
-            "$out" "$RUNNER_TEMP/scan" "$names"
+        run: bash "$SCRIPTS/check-handoff.sh"
 
       - name: publish ジョブに渡す
         uses: actions/upload-artifact@v7
@@ -453,6 +323,7 @@ jobs:
     outputs:
       pr_url: ${{ steps.pr.outputs.pr_url }}
       reason: ${{ steps.pr.outputs.reason }}
+      handed_over: ${{ steps.pr.outputs.handed_over }}
     steps:
       - name: GitHub App のトークンを作る
         id: app
@@ -517,6 +388,15 @@ jobs:
         if: always()
         env:
           PR_URL: ${{ needs.publish.outputs.pr_url }}
+          HANDED_OVER: ${{ needs.publish.outputs.handed_over }}
         run: |
-          if [ -n "$PR_URL" ]; then status="Issue_PR作成済み"; else status="Issue_確認待ち"; fi
+          if [ -n "$PR_URL" ]; then
+            status="Issue_PR作成済み"
+          elif [ "$HANDED_OVER" = true ]; then
+            status="Issue_引き継ぎ済み"
+          else
+            status="Issue_確認待ち"
+          fi
           bash .github/scripts/ai-implement/set-status.sh "$status"
+          # 「対応しない」で閉じると、毎日の改善が「見送り」と数えるので、「完了」で閉じる
+          if [ "$status" = "Issue_引き継ぎ済み" ]; then gh issue close "$ISSUE_NUMBER" --reason completed; fi

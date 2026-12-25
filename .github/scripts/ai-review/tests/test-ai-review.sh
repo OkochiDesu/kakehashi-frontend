@@ -72,7 +72,7 @@ pr() { # pr [変える項目（jq の式）]
 }
 reviews() { # reviews <レビュー役が見た版...>。「版:manual」は手動の実行のレビュー、「版:quoted」は本文の途中に MANUAL_MARKER の HTML コメントを書き写したレビュー
   printf '%s\n' "$@" | jq -R 'select(. != "") | split(":") | {user: {login: "kakehashi-reviewer[bot]"}, commit_id: .[0],
-    body: ("本文" + (if .[1] == "manual" then "\n" + env.MANUAL_MARKER elif .[1] == "quoted" then "\n" + env.MANUAL_MARKER + "\n見た結果です" else "" end))}' | jq -s '. + [{user: {login: "owner"}, commit_id: "new"}]' > "$work/reviews.json"
+    body: ("本文" + (if .[1] == "manual" then "\n" + env.MANUAL_MARKER elif .[1] == "quoted" then "\n" + env.MANUAL_MARKER + "\n見た結果です" else "" end))}' | jq -s '. + [{user: {login: "owner", type: "User"}, commit_id: "new"}]' > "$work/reviews.json"
 }
 
 echo "--- レビューする PR を選ぶ"
@@ -115,9 +115,9 @@ check "初回: 成功し、前回の材料は作らない" "0/changes.diff reque
 check "依頼に、閉じる Issue の本文も含む" 1 "$(grep -c 依頼の本文 .ai/review/request.md)"
 check "差分に、日本語のファイル名と削除を含む" 2 "$(grep -cE '^\+\+\+ (b/日本語.txt|/dev/null)' .ai/review/changes.diff)"
 # o は GH_REPO の持ち主。持ち主の頼みだけを依頼に含める
-echo '[{"user":{"login":"o"},"body":"1行を足して"},{"user":{"login":"o"},"body":"Claude Code からの返信です。足しました"},{"user":{"login":"x"},"body":"ほかの人の頼み"}]' > "$work/issue-comments.json"
-echo '[{"id":3,"path":"a","line":1,"user":{"login":"o"},"body":"ここも直して"}]' > "$work/comments.json"
-jq '. + [{"user":{"login":"o"},"body":"本文で頼む"},{"user":{"login":"x"},"body":"ほかの人の本文"}]' "$work/reviews.json" > "$work/r.json" && mv "$work/r.json" "$work/reviews.json"
+echo '[{"user":{"login":"o","type":"User"},"body":"1行を足して"},{"user":{"login":"o","type":"User"},"body":"Claude Code からの返信です。足しました"},{"user":{"login":"x","type":"User"},"body":"ほかの人の頼み"}]' > "$work/issue-comments.json"
+echo '[{"id":3,"path":"a","line":1,"user":{"login":"o","type":"User"},"body":"ここも直して"}]' > "$work/comments.json"
+jq '. + [{"user":{"login":"o","type":"User"},"body":"本文で頼む"},{"user":{"login":"x","type":"User"},"body":"ほかの人の本文"}]' "$work/reviews.json" > "$work/r.json" && mv "$work/r.json" "$work/reviews.json"
 rm -r .ai; HEAD_SHA="$second" bash "$scripts/collect-pr.sh" > /dev/null 2>&1
 check "持ち主が会話欄と行へのコメントで頼んだことを、依頼に含める" "2/1" "$(grep -cE '^(1行を足して|ここも直して)$' .ai/review/request.md)/$(grep -c '^## a:1$' .ai/review/request.md)"
 check "ほかの人の頼みと、Claude の返信は含めない" 0 "$(grep -cE 'ほかの人の頼み|足しました|ほかの人の本文' .ai/review/request.md)"

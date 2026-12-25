@@ -2,9 +2,8 @@
 # 入力: GraphQL で読んだ PR。引数: $ci（CI の実行の一覧）、$usage（使用量の一覧）、$owner（リポジトリの持ち主）
 # 数え方を変えるときは、.github/docs/record-metrics.md の表も直す
 
+include "pr-comments";
 def login: .author.login // "";
-# 人間のアカウントで投稿した Claude の返信は、この書き出しで始まる（CLAUDE.md の「GitHub での名前」）
-def by_claude: .body // "" | startswith("Claude Code からの返信です。");
 def human: login == $owner and (by_claude | not) and (.body // "" | test("\\S"));
 def ai: login == "kakehashi-ai" or (login == $owner and by_claude);
 # 直したときの返信には、必ずコミットを書く（CLAUDE.md の「PR の指摘への対応」と apply-fix.sh）
