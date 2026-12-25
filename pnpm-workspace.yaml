@@ -2,3 +2,9 @@
 # 許すと、ライブラリの作者のプログラムが、CI と AI のジョブの中で動く。なくても動くものは false にする
 allowBuilds:
   esbuild: false
+
+# 脆弱性のある古い版を、直った版に上げる。使っているライブラリ（nitropack、@vue/test-utils）が新しい版に対応したら消す
+overrides:
+  "tar@<8.0.2": ^8.0.2
+  "minimatch@>=7 <11.0.10": ^11.0.10
+  "glob@>=13 <14.0.6": ^14.0.6
