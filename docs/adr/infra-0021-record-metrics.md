@@ -5,7 +5,7 @@
 
 ## 決めたこと
 
-- マージされた PR ごとに、人間の指摘の数、最初の CI の成否、やり直しと停止の回数、時間と使用量を、マージのたびに GitHub から数えます（[数え方](../workflows/record-metrics.md)）。
+- マージされた PR ごとに、人間の指摘の数、最初の CI の成否、やり直しと停止の回数、時間と使用量を、マージのたびに GitHub から数えます（[数え方](../../.github/docs/record-metrics.md)）。
 - 数字は、`metrics` ブランチと [Langfuse](https://langfuse.com/)（クラウド版、日本）の両方に記録します。
 - Langfuse に送るのは、番号、数字、時刻、決まった語だけです。PR、Issue、コメントの文章、コード、Claude への指示と返答は送りません。
 - Langfuse の鍵は、送るジョブだけが使える Environment に置きます。

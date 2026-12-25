@@ -11,7 +11,7 @@
 #             apply-merge.sh）、CodeQL のアラートから Issue を作るとき（sync-issues.sh）
 #     1. 標準入力から、ファイルのパスを1行に1つずつ読む
 #     2. 指定した種類に当てはまるものを選ぶ
-#          - config: 設定のファイル（human-only を含む）
+#          - config: 設定のファイル（human-only を含む。.github/docs/ の文書と .github/status.md は除く）
 #          - human-only: Claude に変えさせず、人間が手元の Claude Code と変えるファイル
 #   結果: 当てはまるパスを標準出力に書く。1つもなければ何も書かず、どちらも終了コード 0
 #
@@ -30,7 +30,7 @@ human_only=(
   '\.github/scripts/ai-implement/(confirm-start|create-pr)\.sh'
   '\.github/scripts/ai-fix/(select-findings|apply-fix)\.sh'
   '\.github/scripts/ai-resolve-conflict/apply-merge\.sh'
-  '\.github/scripts/ai-review/(select-pr|check-first-version)\.sh'
+  '\.github/scripts/ai-review/select-pr\.sh'
   '\.github/scripts/pr-conflict-scan/scan-conflicts\.sh'
   '\.github/scripts/human-tasks/check-human-tasks\.sh'
   '\.github/scripts/pr-impact/.*'
@@ -48,6 +48,8 @@ config=(
   '(.*/)?CLAUDE\.md'
   'mise\.toml'
 )
+# .github/ にあるが、動きを変えない文書。CLAUDE.md は Claude が指示として読むので、ここに当てはめない
+document='\.github/(docs/(README|[a-z0-9-]+)|status)\.md'
 
 case "${1:-}" in
   config) patterns=("${config[@]}") ;;
@@ -59,6 +61,11 @@ esac
 joined=$(IFS='|'; echo "${patterns[*]}")
 status=0
 # 文字として正しくないバイトを含む名前も見落とさないように、バイトのまま比べる
-LC_ALL=C grep -aE "^\"?(${joined})\"?\$" || status=$?
+matched=$(LC_ALL=C grep -aE "^\"?(${joined})\"?\$") || status=$?
 # 1は「当てはまるものがない」。2以上は調べられなかったので、呼び出した側を止める
 [ "$status" -le 1 ] || exit "$status"
+if [ "$1" = config ] && [ -n "$matched" ]; then
+  matched=$(LC_ALL=C grep -avE "^\"?${document}\"?\$" <<< "$matched") || status=$?
+  [ "$status" -le 1 ] || exit "$status"
+fi
+[ -z "$matched" ] || printf '%s\n' "$matched"

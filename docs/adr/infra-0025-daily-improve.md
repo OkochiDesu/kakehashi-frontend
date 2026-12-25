@@ -11,7 +11,7 @@
 - 前の改善の Issue が開いている間は、次を始めません。
 - PR の確認とマージは、今までどおり人間が行います。
 
-仕組みは [daily-improve.md](../workflows/daily-improve.md) にあります。
+仕組みは [daily-improve.md](../../.github/docs/daily-improve.md) にあります。
 
 ## 背景
 
@@ -49,7 +49,7 @@
 - 人間が読んでいない Issue で、Claude が動くようになります。次のように範囲を絞ります。
   - Issue を書く Claude に渡すのは、`main` のファイルと、前の改善の題名だけです。外の人が書いた文章は渡しません。
   - 自動実装は、GitHub Actions が作り、専用のラベルが付いた、開いている Issue かを確かめてから始めます。
-- 実装した Claude が範囲の外のファイルを変えることは、止めません。PR に「PR_要確認」が付き、人間が見て分かります。
+- 実装した Claude が範囲の外のファイルを変えることは、止めません。PR に「PR_確認待ち」が付き、人間が見て分かります。
 - 毎日、Claude の利用枠を使います。1回の量は未確認です。
 - 自動実装の Claude は、`allowed_bots` を指定したので、auto mode を明示して動かします（理由は [infra-0016](infra-0016-claude-permission-mode-auto.md)）。
 

@@ -5,7 +5,7 @@
 
 ## 決めたこと
 
-変えたファイルの場所で PR を3つの影響レベルに分け、小の PR だけを自動でマージします（[分け方](../workflows/pr-impact.md)、[仕組みと準備](../workflows/auto-merge.md)）。
+変えたファイルの場所で PR を3つの影響レベルに分け、小の PR だけを自動でマージします（[分け方](../../.github/docs/pr-impact.md)、[仕組みと準備](../../.github/docs/auto-merge.md)）。
 
 | レベル | 主なファイル | マージ |
 | --- | --- | --- |

@@ -83,7 +83,7 @@ jq -n '
   def c($who; $body): {author: {login: $who}, body: $body};
   def thread: {comments: {nodes: .}};
   def commit($who; $message; $parents): {commit: {message: $message, parents: {totalCount: $parents}, author: {name: $who, user: {login: $who}}}};
-  [{number: 7, createdAt: "2026-01-01T02:00:00Z", mergedAt: "2026-01-01T04:30:00Z", headRefName: "ai/issue-5-1", author: {login: "kakehashi-ai"}, timelineItems: {nodes: [{label: {name: "PR_確認待ち"}}, {label: {name: "PR_影響小"}}, {label: {name: "PR_要確認"}}]},
+  [{number: 7, createdAt: "2026-01-01T02:00:00Z", mergedAt: "2026-01-01T04:30:00Z", headRefName: "ai/issue-5-1", author: {login: "kakehashi-ai"}, timelineItems: {nodes: [{label: {name: "PR_影響小"}}, {label: {name: "PR_確認不要"}}, {label: {name: "PR_確認待ち"}}]},
     closingIssuesReferences: {nodes: [{number: 5, createdAt: "2026-01-01T00:00:00Z"}]},
     commits: {nodes: [commit("kakehashi-ai[bot]"; "feat: 最初"; 1), commit("kakehashi-ai[bot]"; "fix: 自動修正"; 1),
       commit("kakehashi-ai[bot]"; "Merge main"; 2), commit("kakehashi-ai[bot]"; "docs: 手元\n\nCo-Authored-By: Claude Opus"; 1), commit("owner"; "docs: 人間"; 1)]},
@@ -100,7 +100,7 @@ jq -n '
       ([c("owner"; "決めて"), c("kakehashi-ai"; "**確認させてください。** 案1（abc1234）か案2")] | thread),
       ([c("kakehashi-reviewer"; "AI の指摘"), c("kakehashi-ai"; "**対応しました**（abc1234）。")] | thread),
       ([c("kakehashi-reviewer"; "AI の指摘2"), c("kakehashi-ai"; "対応しました（abc1234）。"), c("owner"; "ありがとう")] | thread)]}}]
-  | . + [.[0] | .number = 9 | .timelineItems.nodes = [{label: {name: "PR_要確認"}}]]
+  | . + [.[0] | .number = 9 | .timelineItems.nodes = [{label: {name: "PR_影響小"}}, {label: {name: "PR_確認待ち"}}]]
   | . + [.[0] | .number = 8 | .headRefName = "docs/x" | .timelineItems.nodes = [] | .closingIssuesReferences.nodes = [] | (.commits, .reviews, .comments, .reviewThreads).nodes = []]' > "$work/prs.json"
 # 中止した実行と、PR を作る前の実行は数えない
 echo '{"workflow_runs":[{"run_attempt":1,"created_at":"2026-01-01T02:09:00Z","conclusion":"success"},{"run_attempt":1,"created_at":"2026-01-01T02:05:00Z","conclusion":"failure"},
@@ -113,8 +113,8 @@ check "人間の指摘は、AI がコミットを書いて返信したものだ�
 check "変えなかったもの、確認を求めたもの、AI の指摘への感想は、質問に数える" 3 "$(value .human_questions)"
 check "AI レビューの指摘を数える" 2 "$(value .ai_findings)"
 check "最初に終わった CI の結果を使う" false "$(value .first_ci_passed)"
-check "確認不要の後に、人間のコメントで要確認に変わっても、確認不要と記録する" false "$(value .judged_human_review_needed)"
-check "要確認だけなら要確認と記録し、判定がなければ空にする" "true null" "$(jq .judged_human_review_needed "$work/out/9.json") $(jq .judged_human_review_needed "$work/out/8.json")"
+check "確認不要の後に、人間のコメントで確認待ちに変わっても、確認不要と記録する" false "$(value .judged_human_review_needed)"
+check "影響レベルが小でも、確認待ちだけなら、確認が要ると記録し、判定がなければ空にする" "true null" "$(jq .judged_human_review_needed "$work/out/9.json") $(jq .judged_human_review_needed "$work/out/8.json")"
 rm "$work/out/9.json"
 jq 'map(select(.number != 9))' "$work/prs.json" > "$work/p.json" && mv "$work/p.json" "$work/prs.json"
 check "自動修正の push は、取り込みと手元のコミットを除いて数える" 1 "$(value .fix_pushes)"
@@ -143,6 +143,10 @@ collect 3 true; check "成果物が一部だけ消えても、送る使用量は
 jq '.human_findings = 9' "$work/out/7.json" > "$work/7" && mv "$work/7" "$work/out/7.json"; rm "$work/out/8.json"
 save; mv "$work/51-gone" "$work/51.zip"
 check "数え直しても、前の使用量とほかの PR を残す" "9 1.75 2 local" "$(saved 7 .human_findings) $(saved 7 .cost_usd) $(git -C "$work/origin.git" rev-list --count metrics) $(saved 8 .made_by | tr -d '"')"
+cp "$work/prs.json" "$work/prs-original.json"
+jq 'map(.timelineItems.nodes = [{label: {name: "PR_確認待ち"}}])' "$work/prs-original.json" > "$work/prs.json"
+collect 3 true; check "ラベルの付け方が変わっても、確認が要るかどうかの判定は、最初に記録した値を残す" "false null" "$(value .judged_human_review_needed) $(jq .judged_human_review_needed "$work/out/8.json")"
+mv "$work/prs-original.json" "$work/prs.json"
 check "作業フォルダと main には触らない" "/1" "$(git status --short)/$(git -C "$work/origin.git" rev-list --count main)"
 touch "$work/out/x.json"; save; check "番号ではないファイルがあれば止める" 1 "$?"
 

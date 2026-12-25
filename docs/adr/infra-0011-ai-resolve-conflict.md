@@ -15,7 +15,7 @@
 - Dependabot の PR は対象にしません。Dependabot が自分で rebase するためです。
 - 競合している PR には「PR_確認待ち」（[infra-0009](infra-0009-pr-ready-label.md)）を付けません。マージできないためです。
 
-仕組みは[ワークフローの説明](../workflows/conflict.md)にあります。
+仕組みは[ワークフローの説明](../../.github/docs/conflict.md)にあります。
 
 ## 背景
 

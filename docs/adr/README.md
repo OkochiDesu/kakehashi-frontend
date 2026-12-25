@@ -37,6 +37,8 @@
 | [infra-0027](infra-0027-setup-repository-script.md) | GitHub の設定は、Terraform ではなく、1つのスクリプトと手順書で別のリポジトリに広げる | 承認 |
 | [infra-0028](infra-0028-language-parts.md) | アプリの言語に関わる部分を少数のファイルに集め、次のリポジトリにはコピーして使う | 承認 |
 | [infra-0029](infra-0029-nuxt-versions.md) | Node.js は最新の LTS、TypeScript は 6 にし、検査とテストは ESLint、vue-tsc、Vitest で行う | 承認 |
+| [infra-0030](infra-0030-review-first-version.md) | 自動実装が作った PR も、最初の版から必ず AI レビューを付ける | 承認 |
+| [infra-0031](infra-0031-document-locations.md) | 1つのフォルダだけの説明はそのフォルダに置き、`docs/` には全体に関わる文書だけを置く | 承認 |
 
 ## ファイル名
 

@@ -45,7 +45,7 @@ path="${path#repos/o/r}"; path="${path%%\?*}"
 if [ "$method" != GET ]; then
   jq -cn --arg call "$method $path" --argjson body "${input:-null}" '{call: $call, body: $body}' >> "$WORK/log"
   [ "$path" != "${FAIL_WRITE:-なし}" ] || exit 1
-  [ "$(jq -r '.name? // empty' <<< "${input:-null}")" != "${FAIL_NAME:-なし}" ] || exit 1
+  [ "$(jq -r '.name? // empty' <<< "${input:-null}")" != "${FAIL_NAME:-なし}" ] || { echo '{"message":"Validation Failed","errors":["App が入っていません",{"code":"invalid","message":"値が違います"}]}'; exit 1; }
   # Environment を作ると、ブランチの指定を読めるようになる
   case "$method $path" in "PUT /environments/"*) echo '{"branch_policies":[]}' > "$WORK/now/r${path//\//_}_deployment-branch-policies" ;; esac
   exit 0
@@ -101,6 +101,7 @@ empty; FAIL_WRITE=/actions/permissions/workflow run o/r --apply; check "1つ直�
 approvals() { sent "$1" | jq -r 'select(.name == "main の保護") | .rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count'; } # approvals <メソッド パス>
 empty; run o/r --apply; check "承認の保護を作れたら、main の保護では承認を求めない" 0 "$(approvals "POST /rulesets")"
 empty; FAIL_NAME=人間の承認 run o/r --apply; check "承認の保護を作れなければ、main の保護で承認を求める" "1 1" "$code $(approvals "POST /rulesets")"
+check "GitHub が返した理由を表示する" "理由: App が入っていません|理由: 値が違います" "$(grep '^理由' "$work/out" | paste -sd'|')"
 
 echo "--- すべて設定したリポジトリ"
 export MERGER_APP_ID=99

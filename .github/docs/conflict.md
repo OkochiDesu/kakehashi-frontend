@@ -1,6 +1,6 @@
 # 競合の解消（pr-conflict-scan.yml と ai-resolve-conflict.yml）
 
-`main` と競合した PR を探す [pr-conflict-scan.yml](../../.github/workflows/pr-conflict-scan.yml) と、Claude が解消する [ai-resolve-conflict.yml](../../.github/workflows/ai-resolve-conflict.yml) の、流れと設計の理由です。
+`main` と競合した PR を探す [pr-conflict-scan.yml](../workflows/pr-conflict-scan.yml) と、Claude が解消する [ai-resolve-conflict.yml](../workflows/ai-resolve-conflict.yml) の、流れと設計の理由です。
 
 ```mermaid
 flowchart TD
@@ -25,7 +25,7 @@ PR が `main` と競合すると、マージできなくなります。そこで
 | `pr-conflict-scan.yml` | 競合した PR を探し、AI に解消させるかを決める |
 | `ai-resolve-conflict.yml` | 頼まれた PR の競合を、Claude が解消する |
 
-決めた理由は、[infra-0011](../adr/infra-0011-ai-resolve-conflict.md)（競合の解消）と [infra-0015](../adr/infra-0015-resolve-conflict-dispatch.md)（2つに分けること）にあります。
+決めた理由は、[infra-0011](../../docs/adr/infra-0011-ai-resolve-conflict.md)（競合の解消）と [infra-0015](../../docs/adr/infra-0015-resolve-conflict-dispatch.md)（2つに分けること）にあります。
 
 ## PR ごとの対応
 
@@ -38,7 +38,7 @@ PR が `main` と競合すると、マージできなくなります。そこで
 AI が解消する条件は、次の3つです。
 
 - `kakehashi-ai[bot]` が作った
-- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../adr/infra-0020-ai-config-changes.md)）
+- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../../docs/adr/infra-0020-ai-config-changes.md)）
 - 今の版を、リポジトリの持ち主か `kakehashi-ai[bot]` が push した
 
 ## AI が解消できなかったとき
@@ -81,7 +81,7 @@ AI が解消する条件は、次の3つです。
 | --- | --- |
 | rebase ではなく merge で取り込む | rebase は強制 push が必要で、行への指摘が古い版のものになる。merge なら、コミットと指摘が残り、解消した内容を1つのコミットで見られる |
 | 解消できなかった PR は、自動ではやり直さない | `main` が進んでも解消できないことが多く、そのたびに Claude の利用枠を使うため |
-| Claude は auto mode で動かす | [自動修正](ai-fix.md)と同じ理由（[infra-0016](../adr/infra-0016-claude-permission-mode-auto.md)） |
+| Claude は auto mode で動かす | [自動修正](ai-fix.md)と同じ理由（[infra-0016](../../docs/adr/infra-0016-claude-permission-mode-auto.md)） |
 
 ### 安全のための決まり
 

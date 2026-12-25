@@ -3,11 +3,11 @@
 #
 # 目的
 #   影響の小さい PR は、人間が見ずにマージする。どのファイルなら任せてよいかを1か所で決め、
-#   AI レビューを動かすか（select-pr.sh）、ラベルを付けるか（update-pr-ready.sh）、マージしてよいか（check-review-needed.sh）の判断が食い違わないようにする。
+#   ラベルを付けるときと、マージする直前の判断が食い違わないようにする。
 #
 # 全体の流れ
 #
-#   きっかけ: 上の3つのスクリプト
+#   きっかけ: check-review-needed.sh
 #     1. PR が変えたファイルを読む
 #     2. 影響レベルが中か大のものを選ぶ                   … files-to-review.jq
 #   結果: 人間が確かめるファイルを、1行に1つずつ「<レベル> <パス>」の形で書く。1つもなければ何も書かない。読み取れなければ終了コード 1
@@ -17,7 +17,7 @@
 #
 # 前提
 #   - 消したファイルと、名前を変えたファイルは、種類によらず人間が確かめる
-#   - レベルの分け方は docs/workflows/pr-impact.md、理由は docs/adr/infra-0026-auto-merge.md
+#   - レベルの分け方は .github/docs/pr-impact.md、理由は docs/adr/infra-0026-auto-merge.md
 set -euo pipefail
 
 files=$(gh api --paginate "repos/${GH_REPO}/pulls/$1/files?per_page=100" | jq -s '[add[]? | {filename, status}]')

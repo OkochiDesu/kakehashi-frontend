@@ -6,7 +6,7 @@
 #   競合を見つける処理（pr-conflict-scan.yml）とは、イベント（repository_dispatch）だけでつなぐ。
 #   claude-code-action は main への push をきっかけにした実行に対応していないが、repository_dispatch には対応している。
 #
-# 全体の流れ（図と設計の理由は docs/workflows/conflict.md）
+# 全体の流れ（図と設計の理由は .github/docs/conflict.md）
 #
 #   きっかけ: イベント ai-resolve-conflict（pr-conflict-scan.yml が PR ごとに送る）
 #     │

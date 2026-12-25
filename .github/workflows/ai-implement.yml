@@ -4,7 +4,7 @@
 #   人間が実装の途中に入らず、Issue で頼むことと、PR の確認だけを行えるようにする。
 #   Issue の内容や Claude の誤りでリポジトリを壊さないように、Claude には読み取りの権限だけを渡し、書き込みは別のジョブで行う。
 #
-# 全体の流れ（図と設計の理由は docs/workflows/ai-implement.md）
+# 全体の流れ（図と設計の理由は .github/docs/ai-implement.md）
 #
 #   きっかけ: 「Issue_Workflows実行依頼」ラベルを付ける、Issue 番号を指定した手動の実行、または毎日の改善（daily-improve.yml）
 #     │
@@ -40,7 +40,7 @@
 #     例外は daily-improve.yml が作った Issue で、標準のトークンで始めるので、実行した人は github-actions[bot] になる
 #   - Claude が同時に動く数は、リポジトリの変数 CLAUDE_MAX_PARALLEL で変える（未設定なら1。docs/notes/github-actions.md）
 #   - やり取りの文章は、リポジトリの変数 TRANSCRIPT_CERTIFICATE（暗号化する証明書）が未設定なら残さない（docs/notes/github-actions.md）
-#   - 状態を表すラベルの一覧は README.md の「Issue の状態」
+#   - 状態を表すラベルの一覧は .github/status.md の「Issue の状態」
 
 name: Issue - AI implement
 

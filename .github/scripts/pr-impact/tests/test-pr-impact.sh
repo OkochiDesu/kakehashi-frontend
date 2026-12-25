@@ -21,7 +21,7 @@ workflows="$scripts/../../workflows"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
-export GH_REPO=o/r READY_LABEL=PR_確認待ち SKIP_LABEL=PR_影響小 NEEDED_LABEL=PR_要確認 REVIEWER="kakehashi-reviewer[bot]" MAX_REVIEWS=2 WORK="$work" GITHUB_OUTPUT="$work/output" AUTO_LABEL=PR_自動マージ GH_TOKEN=read MERGE_TOKEN=merge
+export GH_REPO=o/r SKIP_LABEL=PR_確認不要 IMPACT_LABELS=PR_影響小,PR_影響中,PR_影響大 REVIEWER="kakehashi-reviewer[bot]" MAX_REVIEWS=2 WORK="$work" GITHUB_OUTPUT="$work/output" AUTO_LABEL=PR_自動マージ GH_TOKEN=read MERGE_TOKEN=merge
 failures=0
 
 check() { # check <説明> <期待> <実際>
@@ -60,15 +60,15 @@ listed() { bash "$scripts/list-files-to-review.sh" 7 2> /dev/null | paste -sd' '
 
 echo "--- 人間が確かめるファイル"
 files modified:docs/TODO.md added:docs/notes/a.md modified:README.md modified:SECURITY.md added:test/ATests.test.ts \
-  modified:.github/labels.yml modified:.github/ISSUE_TEMPLATE/ai-task.yml modified:.github/pull_request_template.md modified:.github/followup-issue.md
+  modified:.github/docs/ai-fix.md added:.github/docs/a.md modified:.github/status.md modified:.github/labels.yml modified:.github/ISSUE_TEMPLATE/ai-task.yml modified:.github/pull_request_template.md modified:.github/followup-issue.md
 check "文書の追加と変更、テストの追加、ラベルの一覧、ひな形は任せる" "" "$(listed)"
-for file in modified:docs/rules/testing.md added:docs/adr/infra-9999-a.md modified:docs/map/extra.json removed:docs/TODO.md \
+for file in modified:docs/rules/testing.md added:docs/adr/infra-9999-a.md modified:docs/map/extra.json removed:docs/TODO.md removed:.github/docs/ai-fix.md removed:.github/status.md added:.github/docs/a.sh \
   modified:test/ATests.test.ts removed:test/ATests.test.ts added:test/fixtures/a.json; do
   files modified:docs/TODO.md "$file"
   check "影響レベル中: $file" "中 ${file#*:}" "$(listed)"
 done
-for file in added:docs/CLAUDE.md added:docs/CLAUDE.local.md added:docs/.claude/rules/x.md added:docs/.claude/skills/x/SKILL.md added:test/.claude/rules/x.md added:docs/rules/CLAUDE.md renamed:docs/notes/a.md renamed:test/ATests.test.ts added:app/A.vue added:src/main/docs/a.md modified:package.json \
-  removed:.github/labels.yml modified:.github/README.md modified:.github/workflows/ci.yml modified:.github/scripts/ci/check-docs.sh modified:.github/dependabot.yml \
+for file in added:docs/CLAUDE.md added:docs/CLAUDE.local.md added:.github/docs/CLAUDE.md added:.github/docs/.claude/rules/x.md added:docs/.claude/rules/x.md added:docs/.claude/skills/x/SKILL.md added:test/.claude/rules/x.md added:docs/rules/CLAUDE.md renamed:docs/notes/a.md renamed:test/ATests.test.ts added:app/A.vue added:src/main/docs/a.md modified:package.json \
+  removed:.github/labels.yml modified:.github/README.md modified:.github/workflows/README.md modified:.github/workflows/ci.yml modified:.github/scripts/ci/check-docs.sh modified:.github/dependabot.yml \
   modified:.claude/skills/adr/SKILL.md modified:.githooks/pre-push modified:.devcontainer/Dockerfile modified:mise.toml modified:CLAUDE.md added:x/README.md; do
   files modified:docs/TODO.md "$file"
   check "影響レベル大: $file" "大 ${file#*:}" "$(listed)"
@@ -86,40 +86,69 @@ reviews() { # reviews <版:指摘の数...> : 前から順に送ったもの
 comment() { # comment <ファイル> <書いた人> <種類> <本文>
   jq -n --arg login "$2" --arg type "$3" --arg body "$4" '[{user: {login: $login, type: $type}, body: $body}]' > "$work/$1.json"
 }
-reset() { pr; files modified:docs/TODO.md; reviews new:0; echo '[]' > "$work/comments.json"; echo '[]' > "$work/threads.json"; }
-judged() { # judged <説明> <期待するラベルの操作> [期待する終了コード]
-  : > "$work/log"; : > "$work/output"
-  bash "$scripts/update-impact-label.sh" > "$work/out" 2>&1
-  check "$1" "${3:-0}/$2" "$?/$(paste -sd' ' "$work/log")"
+reset() { echo '{"check": "success", "human-tasks": "success"}' > "$work/checks.json"; echo '[{"isResolved": true}]' > "$work/conversations.json"; pr; files modified:docs/TODO.md; reviews new:0; echo '[]' > "$work/comments.json"; echo '[]' > "$work/threads.json"; }
+judged() { # judged <説明> <期待: 確認不要か要確認> : 理由がなければ「確認不要」
+  local reason
+  reason=$(bash "$scripts/check-review-needed.sh" 7 new 2> /dev/null) || reason=読み取れない
+  echo "$reason" > "$work/out"
+  check "$1" "$2" "$([ -n "$reason" ] && echo 要確認 || echo 確認不要)"
 }
-reset; judged "任せてよいファイルだけで、指摘がなければ確認不要" "--add-label PR_影響小"
-check "確認不要の PR があれば、マージするジョブを動かす" "found=true" "$(cat "$work/output")"
-HEAD_NOW=newer judged "判定の途中で push されたら要確認" "--add-label PR_要確認"
-check "確認不要の PR がなければ、マージするジョブを動かさない" "found=false" "$(cat "$work/output")"
-reviews old:2 new:0; judged "1回目の指摘を直し、2回目で指摘がなければ確認不要" "--add-label PR_影響小"
-reviews old:2 new:1; judged "2回目にも指摘があれば要確認" "--add-label PR_要確認"
-reviews a:2 b:1 new:0; judged "3回目で指摘がなくなっても要確認" "--add-label PR_要確認"
-reviews old:0; judged "今の版をレビューしていなければ要確認" "--add-label PR_要確認"
-reviews; judged "レビューが1回もなければ要確認" "--add-label PR_要確認"
-reset; files modified:docs/TODO.md modified:src/main/A.kt; judged "人間が確かめるファイルがあれば要確認" "--add-label PR_要確認"
+reset; judged "任せてよいファイルだけで、指摘がなければ確認不要" 確認不要
+HEAD_NOW=newer judged "判定の途中で push されたら要確認" 要確認
+reviews old:2 new:0; judged "1回目の指摘を直し、2回目で指摘がなければ確認不要" 確認不要
+reviews old:2 new:1; judged "2回目にも指摘があれば要確認" 要確認
+reviews a:2 b:1 new:0; judged "3回目で指摘がなくなっても要確認" 要確認
+reviews old:0; judged "今の版をレビューしていなければ要確認" 要確認
+reviews; judged "レビューが1回もなければ要確認" 要確認
+reset; files modified:docs/TODO.md modified:src/main/A.kt; judged "人間が確かめるファイルがあれば要確認" 要確認
 check "理由に、レベルを書く" 1 "$(grep -c "影響レベル大: src/main/A.kt など、人間が確かめるファイルが1件" "$work/out")"
-reset; pr '.[0].author.login = "o"'; judged "人間が作った PR は要確認" "--add-label PR_要確認"
-pr '.[0].author.login = "app/dependabot"'; judged "Dependabot の PR は要確認" "--add-label PR_要確認"
-reset; comment comments o User "ここは?"; judged "会話欄に人間のコメントがあれば要確認" "--add-label PR_要確認"
-reset; comment threads o User "直して"; judged "行に人間のコメントがあれば要確認" "--add-label PR_要確認"
+reset; pr '.[0].author.login = "o"'; judged "人間が作った PR は要確認" 要確認
+pr '.[0].author.login = "app/dependabot"'; judged "Dependabot の PR は要確認" 要確認
+reset; comment comments o User "ここは?"; judged "会話欄に人間のコメントがあれば要確認" 要確認
+reset; comment threads o User "直して"; judged "行に人間のコメントがあれば要確認" 要確認
 reset; jq -n '[{user: {login: "o", type: "User"}, state: "CHANGES_REQUESTED", body: ""}]' > "$work/r.json"; jq -s add "$work/reviews.json" "$work/r.json" > "$work/r2.json"; mv "$work/r2.json" "$work/reviews.json"
-judged "変更を求めるレビューは、本文がなくても要確認" "--add-label PR_要確認"
-reset; comment comments o User "Claude Code からの返信です。直しました"; judged "人間のアカウントで投稿した Claude の返信は、人間のコメントに数えない" "--add-label PR_影響小"
-reset; comment comments kakehashi-ai[bot] Bot "対応しました"; judged "bot のコメントは、人間のコメントに数えない" "--add-label PR_影響小"
+judged "変更を求めるレビューは、本文がなくても要確認" 要確認
+reset; comment comments o User "Claude Code からの返信です。直しました"; judged "人間のアカウントで投稿した Claude の返信は、人間のコメントに数えない" 確認不要
+reset; comment comments kakehashi-ai[bot] Bot "対応しました"; judged "bot のコメントは、人間のコメントに数えない" 確認不要
+reset; echo '[{"isResolved": true}, {"isResolved": false}]' > "$work/conversations.json"; judged "解決していない会話があれば要確認" 要確認
+reset; echo '{"human-tasks": "failure"}' > "$work/checks.json"; judged "マージ前に人間がする作業が残っていれば要確認" 要確認
+reset; echo '{}' > "$work/checks.json"; judged "人間の作業の検査が終わっていないだけなら、要確認にしない" 確認不要
 
-echo "--- 付け外し"
-reset; pr '.[0].labels += [{name: "PR_影響小"}]'; judged "判定が同じなら何もしない" ""
-reviews new:1; judged "判定が変わったら、前のラベルを先に外す" "--remove-label PR_影響小 --add-label PR_要確認"
-reset; pr '.[0].labels = [{name: "PR_影響小"}]'; judged "確認待ちでなくなったら、判定も外す" "--remove-label PR_影響小"
-pr '.[0].labels = []'; judged "確認待ちになるまでは判定しない" ""
-reset; pr '.[0].isCrossRepository = true'; judged "fork の PR は調べない" ""
-reset; pr '.[0].labels += [{name: "PR_影響小"}]'; FAIL_READ=1 judged "読み取れなければ、確認不要のままにしない" "--remove-label PR_影響小 --add-label PR_要確認" 1
-reset; FAIL_EDIT=1 judged "ラベルを付けられなければ失敗する" "" 1
+echo "--- 影響レベルのラベル"
+impact() { # impact <説明> <期待するラベルの操作> [期待する終了コード]
+  local code=0
+  : > "$work/log"; : > "$work/output"
+  bash "$scripts/update-impact-label.sh" > "$work/out" 2>&1 || code=$?
+  check "$1" "${3:-0}/$2" "$code/$(grep -E '影響(小|中|大)' "$work/log" | paste -sd' ')"
+}
+reset; pr '.[0].labels = []'; impact "CI の途中の PR にも、影響レベルを付ける" "--add-label PR_影響小"
+files modified:docs/adr/infra-9999-a.md modified:docs/TODO.md; impact "中のファイルがあれば中" "--add-label PR_影響中"
+files modified:docs/adr/infra-9999-a.md modified:mise.toml; impact "大のファイルがあれば大" "--add-label PR_影響大"
+pr '.[0].labels = [{name: "PR_影響小"}]'; impact "push で変わったら付け替える" "--remove-label PR_影響小 --add-label PR_影響大"
+pr '.[0].labels = [{name: "PR_影響大"}]'; impact "同じなら何もしない" ""
+FAIL_READ=1 impact "読み取れなければ、影響レベルを変えずに失敗する" "" 1
+reset; FAIL_EDIT=1 impact "ラベルを付けられなければ失敗する" "" 1
+pr '.[0].isCrossRepository = true'; impact "fork の PR は調べない" ""
+
+echo "--- 終わった PR のラベル"
+closed() { # closed <説明> <期待するラベルの操作> <期待する終了コード> <状態:マージした相手が bot か:ラベル（コンマ区切り）>
+  local code=0
+  jq -Rn --arg pr "$4" '$pr | split(":") | [{number: 7, state: .[0], mergedBy: (if .[0] == "MERGED" then {is_bot: (.[1] == "bot")} else null end), labels: (.[2] | split(",") | map({name: .}))}]' > "$work/prs.json"
+  : > "$work/log"
+  STATE_LABELS=PR_確認待ち,PR_確認不要 HUMAN_LABEL=PR_人間マージ bash "$scripts/label-closed-prs.sh" > "$work/out" 2>&1 || code=$?
+  check "$1" "$3/$2" "$code/$(paste -sd' ' "$work/log")"
+}
+closed "人間がマージした PR に、影響レベルと人間の目印を残す" "--add-label PR_人間マージ --remove-label PR_確認待ち" 0 MERGED:user:PR_確認待ち,PR_影響大,dependencies
+closed "自動でマージした PR に、影響レベルと自動の目印を残す" "--remove-label PR_確認不要" 0 MERGED:bot:PR_確認不要,PR_影響小,PR_自動マージ
+files modified:mise.toml; closed "影響レベルのない PR には、変えたファイルから決めて付ける" "--add-label PR_人間マージ,PR_影響大" 0 MERGED:user:
+closed "自動マージの再開のために目印を外した PR には、人間の目印を付けない" "" 0 MERGED:bot:PR_影響小
+closed "マージせずに閉じた PR は、確認中のラベルだけを外す" "--remove-label PR_確認待ち" 0 CLOSED::PR_確認待ち
+closed "片付いた PR は、何も変えない" "" 0 MERGED:user:PR_人間マージ,PR_影響中
+FAIL_EDIT=1 closed "ラベルを変えられなければ、失敗にする" "" 1 MERGED:user:PR_影響小
+FAIL_READ=1 closed "影響レベルを読み取れなくても、ほかのラベルは変え、失敗にする" "--add-label PR_人間マージ --remove-label PR_確認待ち" 1 MERGED:user:PR_確認待ち
+FAIL_READ=1 closed "影響レベルを読み取れず、ほかに変えるものがなければ、何もせずに失敗にする" "" 1 MERGED:user:PR_人間マージ
+jq -n '[range(1; 41) | {number: ., state: "MERGED", mergedBy: {is_bot: false}, labels: [{name: "PR_影響小"}]}]' > "$work/prs.json"; : > "$work/log"
+STATE_LABELS=PR_確認待ち HUMAN_LABEL=PR_人間マージ bash "$scripts/label-closed-prs.sh" > /dev/null 2>&1; check "1回に変えるのは30件まで" 30 "$(grep -c . "$work/log")"
 
 echo "--- 自動マージ"
 repo="$work/repo"
@@ -134,7 +163,7 @@ all() { # all <自動マージのラベルを付けるなら true> [足す PR �
   jq -n --arg oid "$merged" --argjson auto "$1" --argjson more "${2:-[]}" '[{number: 5, state: "MERGED", body: "本文", mergeCommit: {oid: $oid}, labels: (if $auto then [{name: "PR_自動マージ"}] else [] end)}] + $more' > "$work/all.json"
 }
 ready() {
-  reset; pr '.[0] |= (.labels += [{name: "PR_影響小"}] | .isDraft = false)'; all true
+  reset; pr '.[0] |= (.labels += [{name: "PR_確認不要"}] | .isDraft = false)'; all true
   echo '{"check": "success", "human-tasks": "success"}' > "$work/checks.json"; echo '[{"isResolved": true}]' > "$work/conversations.json"
   git -C "$repo" reset -q --hard "$start"
 }
@@ -157,10 +186,8 @@ closing "閉じている Issue、人間が開き直した Issue、ほかのリ�
 FAIL_CLOSE=3 closing "1つ閉じられなくても残りを閉じ、失敗にする" "close 4" 1 3:OPEN::o/r 4:OPEN::o/r
 closing "閉じ損ねた Issue は、次の実行で閉じる" "close 3" 0 3:OPEN::o/r
 FAIL_ISSUES=1 closing "Issue を調べられなければ、失敗する" "" 1 3:OPEN::o/r
-for label in PR_確認待ち PR_影響小; do
-  ready; pr ".[0] |= (.labels = [{name: \"$label\"}] | .isDraft = false)"; merging "$label だけでは、マージしない" ""
-done
-ready; pr '.[0] |= (.labels += [{name: "PR_影響小"}] | .isDraft = true)'; merging "下書きは、マージしない" ""
+ready; pr '.[0] |= (.labels = [{name: "PR_確認待ち"}, {name: "PR_影響小"}] | .isDraft = false)'; merging "PR_確認不要 がなければ、影響が小さくてもマージしない" ""
+ready; pr '.[0] |= (.labels += [{name: "PR_確認不要"}] | .isDraft = true)'; merging "下書きは、マージしない" ""
 ready; files modified:docs/TODO.md modified:.github/workflows/ci.yml; merging "ラベルが付いていても、人間が確かめるファイルがあれば、マージしない" ""
 ready; comment comments o User "待って"; merging "ラベルが付いた後に人間がコメントしたら、マージしない" ""
 ready; HEAD_NOW=newer merging "ラベルが付いた後に push されたら、マージしない" ""

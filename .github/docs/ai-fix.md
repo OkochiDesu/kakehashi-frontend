@@ -1,6 +1,6 @@
 # 自動修正（ai-fix.yml）
 
-PR の指摘と CI の失敗を Claude が直して返信する [ai-fix.yml](../../.github/workflows/ai-fix.yml) の、流れ、対応する範囲、設計の理由です。
+PR の指摘と CI の失敗を Claude が直して返信する [ai-fix.yml](../workflows/ai-fix.yml) の、流れ、対応する範囲、設計の理由です。
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
 
 - `kakehashi-ai[bot]` が作った
 - `main` 向けである
-- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../adr/infra-0020-ai-config-changes.md)）
+- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../../docs/adr/infra-0020-ai-config-changes.md)）
 
 対応しない PR に、返信していない指摘があるときは、理由と次にすることを、PR の会話欄に `github-actions[bot]` が書きます。コメントは1つの PR に1つだけで、指摘が付くたびに書き直します。
 
@@ -98,8 +98,8 @@ flowchart TD
 
 | 決めたこと | 理由 |
 | --- | --- |
-| claude-code-action の PR の信用の確認（`restrict_untrusted_prs`）を止める | 作成者の `kakehashi-ai[bot]` は App なので、action が書き込みの権限を確かめられず、`mise` の実行とファイルの書き換えを拒否するため（[infra-0014](../adr/infra-0014-claude-trust-ai-prs.md)） |
-| `--permission-mode auto` を指定する | `allowed_bots` を指定すると、action は許可の一覧にある操作しか通さず、ファイルの書き換えと `ls` が拒否されたため（[infra-0016](../adr/infra-0016-claude-permission-mode-auto.md)） |
+| claude-code-action の PR の信用の確認（`restrict_untrusted_prs`）を止める | 作成者の `kakehashi-ai[bot]` は App なので、action が書き込みの権限を確かめられず、`mise` の実行とファイルの書き換えを拒否するため（[infra-0014](../../docs/adr/infra-0014-claude-trust-ai-prs.md)） |
+| `--permission-mode auto` を指定する | `allowed_bots` を指定すると、action は許可の一覧にある操作しか通さず、ファイルの書き換えと `ls` が拒否されたため（[infra-0016](../../docs/adr/infra-0016-claude-permission-mode-auto.md)） |
 
 - 信用してよい PR かは、`select` が確かめます。
 - 拒否は、`.claude/settings.json` に許可があっても起きました。auto mode は、自動実装と同じ動き方です。
@@ -108,7 +108,7 @@ flowchart TD
 
 | 決めたこと | 理由 |
 | --- | --- |
-| 持ち主の頼みを、AI レビューの指摘で取り消さない | 持ち主に決めてもらうため。取り消すか変える指摘なら、直さずに question で返す（[infra-0017](../adr/infra-0017-owner-requests-priority.md)） |
+| 持ち主の頼みを、AI レビューの指摘で取り消さない | 持ち主に決めてもらうため。取り消すか変える指摘なら、直さずに question で返す（[infra-0017](../../docs/adr/infra-0017-owner-requests-priority.md)） |
 | 人間が書き込んだ指摘は、人間が解決する | 直ったかを確かめてもらうため。AI の指摘に人間が返信したときも同じ |
 | AI だけの指摘は、直したときだけ自動で解決済みにする | 直さなかったものを、人間が判断できるように残すため。直している間にコメントが増えたときも、解決済みにしない |
 | AI の指摘への自動の対応は、2回で終わる | AI 同士で直し続けないため。自動のレビューが2回までなので、対応も2回になる |

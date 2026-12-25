@@ -13,7 +13,7 @@
 #   <どんな問題があるか、ないと何に困るか>
 #   <それをどう防ぐか、どう解決するか>
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/<ワークフロー名>.md）
 #
 #   きっかけ: <何が起きたときに動くか>
 #     │
@@ -48,7 +48,7 @@ Actions の一覧は名前順に並びます。同じ対象のものが並ぶよ
 
 ## 説明の置き場所
 
-流れの図と設計の理由は、`.github/workflows/README.md` にワークフローごとの節を作って書きます。長い説明は `docs/workflows/` に分け（[一覧](../workflows/README.md)）、先頭のコメントの「図と設計の理由は」の後も、そのファイルに変えます。
+流れの図と設計の理由は、`.github/docs/` に文書を作って書き、[目次](../../.github/docs/README.md)に載せます。ワークフローの一覧（[workflows/README.md](../../.github/workflows/README.md)）には、トリガーと役割だけを書きます。
 
 ## ジョブとステップ
 

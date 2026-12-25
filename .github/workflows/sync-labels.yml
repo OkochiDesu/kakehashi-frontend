@@ -5,7 +5,7 @@
 #   kakehashi-backend#47 では、名前を変えた PR をマージした後に、GitHub のラベルを手で変える必要があり、変えるまでの間は自動実装が失敗した。
 #   ラベルの一覧をファイルにし、main に入ったら GitHub のラベルを合わせて、コードとラベルが同時に変わるようにする。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/sync-labels.md）
 #
 #   きっかけ: .github/labels.yml かこのファイルを変える PR と、その main への push。または手動の実行
 #     │

@@ -4,7 +4,7 @@
 #   CodeQL がコードの脆弱性を見つけても、アラートは Security タブに出るだけで、人間が見に行かないと気づかない。
 #   アラートを Issue にして持ち主に知らせ、持ち主が「Issue_Workflows実行依頼」を付ければ、自動実装で直せるようにする。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/codeql-issues.md）
 #
 #   きっかけ: 毎日 9時30分（日本時間）。または手動の実行
 #     │

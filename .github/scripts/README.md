@@ -39,10 +39,9 @@
 | ファイル | 呼び出すジョブ | 内容 |
 | --- | --- | --- |
 | [select-pr.sh](ai-review/select-pr.sh) | `select` | 対象の PR と、レビューする必要があるかを調べる |
-| [check-first-version.sh](ai-review/check-first-version.sh) | `select`（`select-pr.sh` から）、`pr-ready.yml` | 自動実装が作った最初の版のままで、作る前のレビューの結果が残っているかを調べる |
 | [collect-pr.sh](ai-review/collect-pr.sh) | `review`（Claude が動く前） | 差分、依頼、前の指摘をファイルにまとめる |
 | [post-review.sh](ai-review/post-review.sh) | `publish` | 指摘を、差分の行か、ファイル全体へのコメントとして書く。変更していないファイルへの指摘は、レビューの本文に書く。承認はしない |
-| [test-ai-review.sh](ai-review/tests/test-ai-review.sh) | なし（CI と手元で実行する） | 上の4つを試す |
+| [test-ai-review.sh](ai-review/tests/test-ai-review.sh) | なし（CI と手元で実行する） | 上の3つを試す |
 
 ## ai-fix/
 
@@ -96,7 +95,7 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 
 | ファイル | 内容 |
 | --- | --- |
-| [check-docs.sh](ci/check-docs.sh) | 文書のリンク切れと、`docs/` の目次への載せ忘れを調べる |
+| [check-docs.sh](ci/check-docs.sh) | 文書のリンク切れと、`docs/` と `.github/docs/` の目次への載せ忘れを調べる |
 | [test-ci.sh](ci/tests/test-ci.sh) | 上のスクリプトを試す |
 
 ## human-tasks/
@@ -114,21 +113,23 @@ Claude を動かすジョブの同時実行を決めるスクリプトです。`
 
 | ファイル | 内容 |
 | --- | --- |
-| [update-pr-ready.sh](pr-ready/update-pr-ready.sh) | 開いている PR を調べ、人間がレビューしてよい PR に、ラベル「PR_確認待ち」を付ける（複数の PR に付く）。条件を満たさなくなった PR からは外す |
+| [update-pr-ready.sh](pr-ready/update-pr-ready.sh) | 開いている PR を調べ、CI と AI の作業が終わった PR に、「PR_確認待ち」か「PR_確認不要」を付ける（複数の PR に付く）。条件を満たさなくなった PR からは外す |
 | [test-pr-ready.sh](pr-ready/tests/test-pr-ready.sh) | 上のスクリプトと、`ai-review.yml` との食い違いを試す |
 
 ## pr-impact/
 
-人間の確認が要るかどうかを判定し（[条件](../../docs/workflows/pr-impact.md)）、要らない PR をマージします（[自動マージ](../../docs/workflows/auto-merge.md)）。
+人間の確認が要るかどうかを判定し（[条件](../docs/pr-impact.md)）、要らない PR をマージします（[自動マージ](../docs/auto-merge.md)）。
 
 | ファイル | 呼び出すところ | 内容 |
 | --- | --- | --- |
-| [list-files-to-review.sh](pr-impact/list-files-to-review.sh) | `ai-review/select-pr.sh`、`pr-ready/update-pr-ready.sh`、`check-review-needed.sh` | PR が変えたファイルから、人間が確かめるものを選ぶ |
+| [list-files-to-review.sh](pr-impact/list-files-to-review.sh) | `check-review-needed.sh` | PR が変えたファイルから、人間が確かめるものを選ぶ |
 | [files-to-review.jq](pr-impact/files-to-review.jq) | 上のスクリプト、`daily-improve/create-issue.sh` | 影響レベルの分け方 |
-| [check-review-needed.sh](pr-impact/check-review-needed.sh) | 下の2つのスクリプト | 1つの PR について、人間の確認が要るかを判定する |
-| [update-impact-label.sh](pr-impact/update-impact-label.sh) | `pr-ready.yml` | 判定のラベルを付け外しする |
+| [check-review-needed.sh](pr-impact/check-review-needed.sh) | `pr-ready/update-pr-ready.sh`、`merge-small-prs.sh` | 1つの PR について、人間の確認が要るかを判定する |
+| [read-impact-level.sh](pr-impact/read-impact-level.sh) | `update-impact-label.sh`、`label-closed-prs.sh` | PR の影響レベル（小、中、大）を1つ書く |
+| [update-impact-label.sh](pr-impact/update-impact-label.sh) | `pr-ready.yml` | 影響レベルのラベルを付け外しする |
 | [merge-small-prs.sh](pr-impact/merge-small-prs.sh) | `pr-ready.yml` | 影響の小さい PR をマージする。取り消された PR があれば止まる |
 | [close-merged-issues.sh](pr-impact/close-merged-issues.sh) | `pr-ready.yml` | 自動でマージした PR の、元の Issue を閉じる |
+| [label-closed-prs.sh](pr-impact/label-closed-prs.sh) | `pr-ready.yml` | 終わった PR のラベルを、影響レベルと、誰がマージしたかだけにする |
 | [test-pr-impact.sh](pr-impact/tests/test-pr-impact.sh) | なし（CI と手元で実行する） | 上のスクリプトと、`ai-review.yml` との食い違いを試す |
 
 ## sync-labels/

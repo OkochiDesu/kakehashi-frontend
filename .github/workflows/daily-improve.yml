@@ -4,7 +4,7 @@
 #   文書と実際のずれや、足りないテストは、誰かが気づくまで残る。人間が探さなくても、毎日少しずつ直るようにする。
 #   人間は、できた PR だけを確認する。
 #
-# 全体の流れ（図と設計の理由は docs/workflows/daily-improve.md）
+# 全体の流れ（図と設計の理由は .github/docs/daily-improve.md）
 #
 #   きっかけ: 毎日 6時（日本時間）。または手動の実行
 #     │
@@ -16,7 +16,7 @@
 #   [create]   範囲を確かめて Issue を作り、ai-implement.yml を始める。Claude は動かさない … scripts/daily-improve/create-issue.sh
 #
 # 前提
-#   - 頼んでよいのは、文書の追加と変更、テストの追加だけ（docs/workflows/pr-impact.md と同じ範囲。docs/TODO.md は除く）
+#   - 頼んでよいのは、文書の追加と変更、テストの追加だけ（.github/docs/pr-impact.md と同じ範囲。docs/TODO.md は除く）
 #   - 人間のラベルなしで自動実装が始まるのは、このワークフローが作った Issue だけ（docs/adr/infra-0025-daily-improve.md）
 #   - 止めるときは、Actions の画面でこのワークフローを無効にする
 #   - 公開のリポジトリで60日間 push がないと、GitHub が毎日の実行を止める。そのときは Actions の画面で有効にし直す
@@ -112,7 +112,7 @@ jobs:
             - テスト: アプリに今ある動作のうち、壊れても今のテストでは気づけないもの
 
             変えてよいファイルは次だけです。ほかのファイルも変えないと直らないものは、選びません。
-            - 追加と変更: docs/ の下の .md、README.md、SECURITY.md。ただし docs/rules/、docs/adr/、docs/TODO.md は変えない
+            - 追加と変更: docs/ と .github/docs/ の下の .md、.github/status.md、README.md、SECURITY.md。ただし docs/rules/、docs/adr/、docs/TODO.md は変えない
             - 追加だけ: アプリのテスト。場所と拡張子は .github/scripts/pr-impact/files-to-review.jq の先頭の app_test にある。今あるテストのファイルは変えない
             - ファイルを消すことと、名前を変えることはできない
 

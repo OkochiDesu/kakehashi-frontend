@@ -11,7 +11,7 @@
 #   - ここにないラベルは、GitHub から消える。画面で作ったラベルも、次の同期で消える
 #   - Issue 用は「Issue_」、PR 用は「PR_」で始め、日本語を含める（docs/adr/infra-0009-pr-ready-label.md）。
 #     コードの中の名前がここにあるかは、scripts/sync-labels/tests/test-sync-labels.sh が調べる
-#   - Issue の状態のラベルは、進む順番に並べる。変えるときは README.md の「Issue の状態」と、
+#   - Issue の状態のラベルは、進む順番に並べる。変えるときは status.md の「Issue の状態」と、
 #     scripts/ai-implement/set-status.sh も直す
 
 # Issue の状態（scripts/ai-implement/set-status.sh）
@@ -39,16 +39,25 @@
 # PR の状態（pr-ready.yml、ai-fix.yml、pr-conflict-scan.yml、ai-resolve-conflict.yml）
 - name: "PR_確認待ち"
   color: "#0e8a16"
-  description: "CI、AI レビュー、指摘への対応が終わった。人間がレビューしてよい"
-- name: "PR_影響小"
+  description: "CI と AI の作業が終わった。人間が確認してマージする"
+- name: "PR_確認不要"
   color: "#c2e0c6"
-  description: "確認不要と判定した（影響レベル小で、AI レビューの指摘なし）。自動マージの対象"
+  description: "CI と AI の作業が終わり、影響レベル小で AI レビューの指摘もない。自動マージの対象"
 - name: "PR_自動マージ"
   color: "#5319e7"
   description: "人間の承認なしで自動でマージした。取り消した PR から外すと、自動マージが再開する"
-- name: "PR_要確認"
-  color: "#fbca04"
-  description: "人間が内容を確かめる必要がある"
+- name: "PR_人間マージ"
+  color: "#1d76db"
+  description: "人間が確認してマージした"
+- name: "PR_影響小"
+  color: "#d4c5f9"
+  description: "文書、テストの追加など。マージした後も残る"
+- name: "PR_影響中"
+  color: "#f9d0c4"
+  description: "AI が従うルールと設計判断、今あるテストの変更など。マージした後も残る"
+- name: "PR_影響大"
+  color: "#e99695"
+  description: "ワークフロー、スクリプト、アプリ本体など。マージした後も残る"
 - name: "PR_AI対応不可"
   color: "#d93f0b"
   description: "CI の失敗を AI が直さなかった。人間か手元の Claude Code が直す"

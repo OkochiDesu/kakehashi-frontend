@@ -17,7 +17,7 @@
 - 解消する側は、送った人が `github-actions[bot]`（このリポジトリのワークフローの標準のトークン）のイベントだけを受け付けます。
 - 2つの間の食い違いは、`test-pr-conflict-scan.sh` が CI で見つけます。
 
-仕組みは[ワークフローの説明](../workflows/conflict.md)にあります。
+仕組みは[ワークフローの説明](../../.github/docs/conflict.md)にあります。
 
 ## 背景
 

@@ -13,7 +13,7 @@ GitHub Issue を起点に Claude Code が実装し、人間が PR をレビュ�
 ├── .claude/         Claude Code の共通設定（権限・スキル・hook・スクリプト・特定のファイルを扱うときの案内）
 ├── .devcontainer/   人間が開発するための VS Code devcontainer 定義
 ├── .githooks/       git フック（main への直接 push と、種類のないコミットメッセージを止める）
-├── .github/         CI/CD と、Issue → AI 実装の自動化ワークフロー
+├── .github/         CI/CD と、Issue → AI 実装の自動化ワークフロー。その説明の文書
 ├── app/             画面（ページとコンポーネント）
 ├── public/          そのまま公開するファイル（favicon など）
 ├── test/            テスト
@@ -47,7 +47,7 @@ flowchart TD
     D --> E{"ファイルの変更は\nあった?"}
     E -- いいえ --> F["元の Issue にコメントして終了"]
     E -- はい --> H["スクリプトがコミットして push し、\nPR を作成"]
-    H --> CI["CI が検査し、成功したら\n別の Claude がレビューして\n指摘をコメントする（※）"]
+    H --> CI["CI が検査し、成功したら\n別の Claude がレビューして\n指摘をコメントする"]
     CI --> I{"人間: PR を確認"}
     CI -->|指摘あり| M
     I -- 直してほしい --> C["人間: PR の行にコメントする"]
@@ -63,14 +63,13 @@ flowchart TD
     R --> S
 ```
 
-※ 自動実装が PR を作った直後の1回は、作る前に確かめているため、レビューを省きます。
-
 ### 人間が行うこと
 
 | 場面 | 行うこと |
 | --- | --- |
 | 作業を頼む | Issue を登録し、内容が決まったら「Issue_Workflows実行依頼」ラベルを付ける |
-| PR に「PR_確認待ち」ラベルが付いた | 内容を確認し、承認してマージする（[このラベルの PR の一覧](../../pulls?q=is%3Apr+is%3Aopen+label%3APR_%E7%A2%BA%E8%AA%8D%E5%BE%85%E3%81%A1)） |
+| PR に「PR_確認待ち」ラベルが付いた | `PR_影響大` のものほどよく確認し、承認してマージする（[このラベルの PR の一覧](../../pulls?q=is%3Apr+is%3Aopen+label%3APR_%E7%A2%BA%E8%AA%8D%E5%BE%85%E3%81%A1)） |
+| 自動マージがオフか、取り消しで止まっている | 「PR_確認不要」ラベルの PR も、確認してマージする（[このラベルの PR の一覧](../../pulls?q=is%3Apr+is%3Aopen+label%3APR_%E7%A2%BA%E8%AA%8D%E4%B8%8D%E8%A6%81)） |
 | PR を確認する | 直してほしいときは、PR の「Files changed」で行にコメントする。自動で直り、返信が付く |
 | 「確認させてください」と返信が来た | 同じ場所に答えを返信する |
 | PR に「PR_AI対応不可」ラベルが付いた | PR のコメントで理由を確かめ、やり直すか、手元の Claude Code に直すよう頼む |
@@ -78,7 +77,7 @@ flowchart TD
 | 自分の指摘が直った | 確かめて「Resolve conversation」を押す |
 | 確認用の Issue（「要確認:」）ができた | 対応するなら、回答欄にチェックを付けて「Issue_Workflows実行依頼」ラベルを付ける。対応しないなら閉じる |
 
-ラベルが付く場面と、付かないときにすることは「[PR の状態](#pr-の状態)」にあります。
+ラベルが付く場面と、付かないときにすることは [Issue と PR の状態](.github/status.md) にあります。
 
 #### AI が自動で答える範囲
 
@@ -86,13 +85,13 @@ flowchart TD
 - 直さない PR には、理由を PR のコメントで知らせます。手元の Claude Code に頼みます。
 - PR の会話欄に持ち主が書いたコメントにも、自動で答えます。質問や連絡（お礼など）にも返信が付き、そのたびに Claude の利用枠を使います。
 
-文書の変更など影響の小さい PR は、AI レビューの指摘がなければ、人間の承認なしでマージします。リポジトリの変数 `AUTO_MERGE` が `on` のときだけ動きます（[対象と、取り消し方](docs/workflows/auto-merge.md)）。
+文書の変更など影響の小さい PR は、AI レビューの指摘がなければ、人間の承認なしでマージします。リポジトリの変数 `AUTO_MERGE` が `on` のときだけ動きます（[対象と、取り消し方](.github/docs/auto-merge.md)）。
 
 ### Claude の権限と、従うルール
 
-- Claude Code を動かすジョブには読み取り専用のトークンだけを渡し、`git commit` / `git push` / `gh` コマンドの実行も禁止しています。コミット・push・PR 作成・Issue 操作は、すべて別ジョブのスクリプトが行います（詳細: [自動実装の説明](docs/workflows/ai-implement.md)）。
-- PR を出す前に、変更を作った経緯を知らない別の Claude が変更を確かめます（最大2往復）。結果は PR の「別の Claude によるレビュー」に書かれます。
-- 手元の Claude Code が作った PR と、後から直した PR は、CI が成功した後に Claude がレビューし、`kakehashi-reviewer[bot]` の名前で指摘を書きます。1つの PR で2回までで、承認はしません（詳細: [AI レビューの説明](docs/workflows/ai-review.md)）。
+- Claude Code を動かすジョブには読み取り専用のトークンだけを渡し、`git commit` / `git push` / `gh` コマンドの実行も禁止しています。コミット・push・PR 作成・Issue 操作は、すべて別ジョブのスクリプトが行います（詳細: [自動実装の説明](.github/docs/ai-implement.md)）。
+- PR を出す前に、変更を作った経緯を知らない別の Claude が変更を確かめます（最大2往復）。結果は PR の「別の Claude によるレビュー」に書かれます。PR を作った後の AI レビューとは別に行います。
+- PR は、自動実装が作った最初の版も含めて、CI が成功した後に Claude がレビューし、`kakehashi-reviewer[bot]` の名前で指摘を書きます。1つの PR で2回までで、承認はしません（詳細: [AI レビューの説明](.github/docs/ai-review.md)）。
 - 自動実装の Claude は、`main` にある [CLAUDE.md](CLAUDE.md) に従います。マージ前の変更は反映されません。手元の Claude Code は、開いているブランチの CLAUDE.md に従います。
 
 ## Issue の使い方
@@ -125,92 +124,11 @@ flowchart TD
 | 作業の依頼 | 人間 | Issue_作成中 |
 | 作業の依頼 | 手元の Claude Code。チャットで相談した内容を Issue にする | Issue_確認待ち |
 | 確認用（「要確認:」） | スクリプト。Claude が判断できなかったこと、今回は対応しなかったこと、見つけたバグを、1件ずつ Issue にする | Issue_確認待ち |
-| 毎日の改善（ラベル「Issue_毎日の改善」） | スクリプト。Claude が毎日1つ選んだ、文書か足りないテストの改善（[仕組み](docs/workflows/daily-improve.md)） | Issue_確認待ち。すぐに実装が始まる |
+| 毎日の改善（ラベル「Issue_毎日の改善」） | スクリプト。Claude が毎日1つ選んだ、文書か足りないテストの改善（[仕組み](.github/docs/daily-improve.md)） | Issue_確認待ち。すぐに実装が始まる |
 
-### Issue の状態
+### Issue と PR の状態
 
-状態は、次の5つのラベルで表します。「Workflows」は GitHub Actions の自動実装のことです。毎日の改善の Issue を除き、登録しただけでは実装は始まりません。**「Issue_Workflows実行依頼」を付けると始まります。** 進む順番は、次の図のとおりです。ラベルは [.github/labels.yml](.github/labels.yml) で管理し、GitHub の画面では作りません。
-
-```mermaid
-stateDiagram-v2
-    s1: Issue_作成中
-    s2: Issue_確認待ち
-    s3: Issue_Workflows実行依頼
-    s4: Issue_Workflows実行中
-    s5: Issue_PR作成済み
-
-    [*] --> s1: 人間が登録
-    [*] --> s2: AI が登録
-    s1 --> s3: 人間が付ける
-    s2 --> s3: 人間が付ける
-    s2 --> s4: 毎日の改善
-    s3 --> s4: 1分後に自動で始まる
-    s4 --> s5: PR ができた
-    s4 --> s2: 失敗、変更なし、回答欄が空
-    s5 --> s3: PR を閉じて作り直す
-    s5 --> [*]: マージすると Issue が閉じる
-```
-
-| ラベル | 意味 | 次に行うこと |
-| --- | --- | --- |
-| `Issue_作成中` | Issue の内容を書いている途中。人間が登録した Issue は、ここから始まる | 書き終えたら「Issue_Workflows実行依頼」を付ける |
-| `Issue_確認待ち` | 人間の確認を待っている。AI が登録した Issue は、ここから始まる。実装に失敗したとき、変更がなかったとき、回答欄が空のときも、ここに戻る | 内容を確かめ、「Issue_Workflows実行依頼」を付けるか、Issue を閉じる |
-| `Issue_Workflows実行依頼` | 実装の開始を頼んだ | 待つ（自動で始まる） |
-| `Issue_Workflows実行中` | 実装している | 待つ |
-| `Issue_PR作成済み` | PR ができた | PR を確認する |
-
-- 人間が付けるのは「Issue_Workflows実行依頼」だけです。ほかは自動で付き、前のラベルも自動で外れます。
-- 「Issue_Workflows実行依頼」で実装を始められるのは、リポジトリの持ち主だけです。ほかの人が付けても始まりません。
-- **間違えて付けたときは、1分以内にラベルを外すと始まりません。** 1分を過ぎたら、Actions の実行画面の「Cancel workflow」で止められます。
-- その Issue から作った PR が開いている間は、ラベルを付けても始まりません。作り直すときは、先に PR を閉じます。
-- 登録するときに「Issue_Workflows実行依頼」を選ぶと、「Issue_作成中」を経ずに始まります。
-- [確認待ちの一覧](../../issues?q=is%3Aissue+is%3Aopen+label%3AIssue_%E7%A2%BA%E8%AA%8D%E5%BE%85%E3%81%A1)に、人間の判断を待っている Issue が出ます。
-
-### PR の状態
-
-PR の状態は、下の表の6つのラベルで表します。どれも自動で付きます。外れるのも自動ですが、取り消した PR の `PR_自動マージ` だけは人間が外します。ラベルがない間は、ふつうは CI か AI（レビューや修正）が作業しているので、人間は待ちます。ただし、次の PR では AI が直さないので、待っても付きません。
-
-- **Claude への制限を決めるファイル（`.github/workflows/` など）を変える PR**: AI レビューの指摘を、AI は直しません（PR に「自動の対応（PR - AI fix）は行いません」のコメントが付きます）。手元の Claude Code に、指摘への対応を頼みます。
-- **設定を変える PR で CI が失敗した**: AI は直さず、「PR_AI対応不可」を付けます。手元の Claude Code に頼みます。
-- **人間が作った PR で CI が失敗した**: AI は直さず、「PR_AI対応不可」も付けません。手元で直します。
-- **`main` と競合している PR**: 付きません。AI が作った PR は、AI が `main` を取り込んで解消します。ほかの PR には「PR_競合あり」が付きます。
-- **下書きの PR**: 付きません。レビューしてよくなったら「Ready for review」を押します。
-
-```mermaid
-stateDiagram-v2
-    work: ラベルなし（CI と AI が作業中）
-    ready: PR_確認待ち
-    stuck: PR_AI対応不可
-    conflict: PR_競合あり
-
-    [*] --> work: PR ができた
-    work --> work: CI の失敗か AI の指摘を、AI が直して push
-    work --> ready: CI が成功し、AI の指摘すべてに返信が付いた
-    work --> stuck: CI の失敗を AI が直せなかった
-    stuck --> work: 人間か手元の Claude Code が直して push
-    ready --> work: push（人間の指摘を AI が直したときも）
-    work --> work: main と競合し、AI が解消して push
-    ready --> work: main と競合した
-    work --> conflict: main との競合を、AI が解消しなかった
-    conflict --> work: 人間か手元の Claude Code が解消して push
-    ready --> [*]: 人間が承認してマージ
-    ready --> [*]: 影響の小さい PR は自動でマージ
-```
-
-| ラベル | 意味 | 次に行うこと |
-| --- | --- | --- |
-| （なし） | CI か AI が作業している。または、上の AI が直さない PR | 待つ。AI が直さない PR なら、手元の Claude Code に頼む |
-| `PR_確認待ち` | CI、AI レビュー、AI の指摘への対応が終わった | 内容を確認し、承認してマージするか、指摘する |
-| `PR_影響小` | `PR_確認待ち` と一緒に付く。文書やテストの追加など影響の小さい変更だけで、AI レビューの指摘がない | 自動マージが有効なら、待つ。無効なら `PR_確認待ち` と同じ |
-| `PR_自動マージ` | 人間の承認なしで、自動でマージした | 間違いがあれば、PR の「Revert」を押し、できた PR をマージする |
-| `PR_要確認` | `PR_確認待ち` と一緒に付く。人間が内容を確かめる必要がある | `PR_確認待ち` と同じ |
-| `PR_AI対応不可` | CI の失敗を、AI が直さなかった | PR のコメントで理由を確かめ、やり直すか、手元の Claude Code に直すよう頼む |
-| `PR_競合あり` | `main` と競合していて、AI が解消しない | PR のコメントで理由を確かめ、手元で解消するか、手元の Claude Code に頼む |
-
-- **ラベルが外れるとき**: `PR_AI対応不可` は CI が成功したとき、`PR_競合あり` は競合がなくなったときに、自動で外れます。
-- **自動マージを再開するとき**: 取り消しの PR ができると、自動マージは全体が止まります。再開するときは、取り消した PR（「Revert」を押した PR）から `PR_自動マージ` を外します（[自動マージの説明](docs/workflows/auto-merge.md)）。
-- **競合の解消を AI にやり直させるとき**: Actions の「PR - Conflict scan」の「Run workflow」に、PR の番号を入力します。
-- **付く条件の詳細**: CI の失敗は[自動修正の説明](docs/workflows/ai-fix.md)、競合は[競合の解消の説明](docs/workflows/conflict.md)、`PR_影響小` と `PR_要確認` は[判定の説明](docs/workflows/pr-impact.md)にあります。
+ラベルで表します。意味、移り変わり、次に行うことは [.github/status.md](.github/status.md) にあります。
 
 ### 本文とコメントの使い分け
 

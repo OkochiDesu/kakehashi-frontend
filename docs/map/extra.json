@@ -100,8 +100,8 @@
         { "at": ".github/workflows/ci.yml", "text": "書き方、スクリプト、文書を検査し、アプリのビルドとテストを動かす。失敗すると、AI が作った PR では、自動修正が直すか、「PR_AI対応不可」ラベルで知らせる。" },
         { "at": ".github/workflows/human-tasks.yml", "branch": true, "text": "PR の本文の「マージ前に人間がすること」が終わっているかを調べる。残っていると、マージできない。" },
         { "at": ".github/workflows/toolchain-check.yml", "branch": true, "text": "開発環境の定義を変える PR だけ、GitHub Actions と開発用コンテナの両方で動くかを調べる。" },
-        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "text": "CI が成功すると、Claude がレビューする（1つの PR で2回まで）。自動実装が作った直後の PR は、原則として省く。" },
-        { "at": ".github/workflows/pr-ready.yml", "text": "指摘への対応が終わると、「PR_確認待ち」ラベルと、確認が要るかどうかの判定のラベルを付ける。" },
+        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "text": "CI が成功すると、Claude がレビューする（1つの PR で2回まで）。自動実装が作った PR も、最初の版から見る。" },
+        { "at": ".github/workflows/pr-ready.yml", "text": "指摘への対応が終わると、「PR_確認待ち」（人間が見る）か「PR_確認不要」（自動マージの対象）のどちらかを付ける。影響レベルのラベルも付ける。" },
         { "at": ".github/scripts/pr-impact/merge-small-prs.sh", "text": "影響の小さい PR なら、人間の承認なしでマージして終わる。自動でマージした PR が取り消されていれば、マージしない。" },
         { "at": "owner", "text": "差分を確認し、承認する。直してほしいことがあれば、指摘を書く。" },
         { "at": "main-rule", "text": "検査の成功と承認がそろうと、人間がマージできる。" }

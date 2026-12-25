@@ -12,7 +12,7 @@ CI が成功した PR を、経緯を知らない Claude が GitHub Actions で�
 - 自動のレビューは、1つの PR で2回までです。それ以降は、人間が Actions の画面から頼みます。
 - Claude を動かすジョブには、読み取りの権限と、ファイルを読む道具だけを渡します。書き込みは、Claude が動かない別のジョブが行います。
 
-仕組みは [ワークフローの説明](../workflows/ai-review.md)に、App の設定は [notes](../notes/github-app.md) にあります。
+仕組みは [ワークフローの説明](../../.github/docs/ai-review.md)に、App の設定は [notes](../notes/github-app.md) にあります。
 
 ## 背景
 

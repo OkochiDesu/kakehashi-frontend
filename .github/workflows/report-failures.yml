@@ -5,7 +5,7 @@
 #   kakehashi-backend#38 の後の自動修正は、使ってよい Action の一覧への登録漏れで、ジョブが1つも動かずに止まっていた。
 #   毎日調べて Issue にし、リポジトリの持ち主に通知が届くようにする。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/report-failures.md）
 #
 #   きっかけ: 毎日 9時（日本時間）。または手動の実行
 #     │

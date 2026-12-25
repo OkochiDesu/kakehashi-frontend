@@ -5,7 +5,7 @@
 #   経緯を知らない AI が先に見て、人間は残った判断に集中できるようにする。
 #   PR の中の文章に悪意があっても、書き込みや承認をさせられないように、レビューと書き込みのジョブを分ける。
 #
-# 全体の流れ（図と設計の理由は docs/workflows/ai-review.md）
+# 全体の流れ（図と設計の理由は .github/docs/ai-review.md）
 #
 #   きっかけ: CI（ci.yml）の成功、または PR の番号を指定した手動の実行
 #     │
@@ -13,8 +13,6 @@
 #     1. リポジトリを取得する
 #     2. 対象の PR と、レビューする必要があるかを調べる … scripts/ai-review/select-pr.sh
 #     │ PR の番号、版、何回目か
-#   [notify-skipped]  自動実装が作ったばかりの PR なのでレビューしないとき、その理由を PR のコメントに書く
-#                     権限は PR への書き込み
 #   [review]   Claude がレビューする。権限は読み取りだけ
 #     1. main と、PR の版を別々に取得する
 #     2. レビューの材料を集める                         … scripts/ai-review/collect-pr.sh
@@ -89,7 +87,6 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
       round: ${{ steps.select.outputs.round }}
       total: ${{ steps.select.outputs.total }}
-      notice: ${{ steps.select.outputs.notice }}
     steps:
       - name: リポジトリを取得する
         uses: actions/checkout@v7
@@ -105,26 +102,6 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PR_NUMBER: ${{ inputs.pr_number }}
         run: bash .github/scripts/ai-review/select-pr.sh
-
-  # レビューしない理由を書かないと、人間には AI レビューを待つべきかが分からない。
-  # 同じ PR で何度も書かないように、前のコメントを書き直す。
-  # GitHub Actions のトークンで書いたコメントは、ほかのワークフローを動かさないので、繰り返しにならない
-  notify-skipped:
-    needs: select
-    if: needs.select.outputs.notice != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: レビューしない理由を、PR のコメントに書く
-        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
-        with:
-          # 前のコメントを見つけるための名前。画面には表示されない
-          header: ai-review-skipped
-          # workflow_run で動くので、PR の番号を渡す
-          number: ${{ needs.select.outputs.pr }}
-          message: ${{ needs.select.outputs.notice }}
 
   review:
     needs: select

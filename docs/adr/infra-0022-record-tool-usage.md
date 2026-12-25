@@ -9,7 +9,7 @@
 
 infra-0021 から引き継ぐこと:
 
-- マージされた PR ごとの数字を、マージのたびに GitHub から数え、`metrics` ブランチと [Langfuse](https://langfuse.com/)（クラウド版、日本）に記録します（[数え方](../workflows/record-metrics.md)）。
+- マージされた PR ごとの数字を、マージのたびに GitHub から数え、`metrics` ブランチと [Langfuse](https://langfuse.com/)（クラウド版、日本）に記録します（[数え方](../../.github/docs/record-metrics.md)）。
 - Langfuse の鍵は、送るジョブだけが使える Environment に置き、Claude が動くジョブには渡しません。
 - Langfuse は試しに使い始めます。使い続けるかは、実際の画面を見てから決めます。
 

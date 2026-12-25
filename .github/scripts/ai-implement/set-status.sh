@@ -19,7 +19,7 @@
 #   - 状態ではないラベルは変えない
 set -euo pipefail
 
-# 並びは、進む順番。名前を変えるときや増やすときは、.github/labels.yml と README.md の「Issue の状態」も直す
+# 並びは、進む順番。名前を変えるときや増やすときは、.github/labels.yml と .github/status.md の「Issue の状態」も直す
 statuses='["Issue_作成中", "Issue_確認待ち", "Issue_Workflows実行依頼", "Issue_Workflows実行中", "Issue_PR作成済み"]'
 
 if_none=0

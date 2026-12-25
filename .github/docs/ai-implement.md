@@ -1,6 +1,6 @@
 # 自動実装（ai-implement.yml）
 
-Issue に「Issue_Workflows実行依頼」ラベルを付けると、Claude が実装して PR を作る [ai-implement.yml](../../.github/workflows/ai-implement.yml) の、流れと設計の理由です。
+Issue に「Issue_Workflows実行依頼」ラベルを付けると、Claude が実装して PR を作る [ai-implement.yml](../workflows/ai-implement.yml) の、流れと設計の理由です。
 
 ```mermaid
 flowchart TD
@@ -48,17 +48,17 @@ flowchart TD
 | --- | --- |
 | Claude を動かす `implement` のトークンは、読み取り専用にする | `claude-code-action` は、受け取ったトークンを環境変数や git の設定に入れる。Claude の Bash ツールから読めるため |
 | GitHub App の秘密鍵は、Claude が動かない `publish` だけに渡す | `git push` や `gh` の禁止を `curl` などで迂回されても、リポジトリに書き込めないようにするため |
-| コミット、push、PR の作成、Issue のコメントは、[スクリプト](../../.github/scripts/README.md)が行う | 決まった処理だけが書き込むようにするため |
+| コミット、push、PR の作成、Issue のコメントは、[スクリプト](../scripts/README.md)が行う | 決まった処理だけが書き込むようにするため |
 
 - `implement` から `publish` に渡すのは、変更内容と要約のファイルだけです。
-- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）の変更が含まれていれば、push せずに失敗させ、ファイルの名前を Issue に書きます。ほかの設定は変えられます（[infra-0020](../adr/infra-0020-ai-config-changes.md)）。
+- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）の変更が含まれていれば、push せずに失敗させ、ファイルの名前を Issue に書きます。ほかの設定は変えられます（[infra-0020](../../docs/adr/infra-0020-ai-config-changes.md)）。
 
 ### 始められる人と、付け間違い
 
 | 決めたこと | 理由 |
 | --- | --- |
 | ラベルを付けた人（手動のときは実行した人）が、許可した人かを確かめる | 許可した人が、Issue を読んでからラベルを付ける運用のため。Issue を書いた人は問わない |
-| 毎日の改善（`daily-improve.yml`）の Issue だけは、人間のラベルなしで始める | 人間が PR だけを見ればよいようにするため。GitHub Actions が作り、ラベル「Issue_毎日の改善」が付いた、開いている Issue かを確かめる（[infra-0025](../adr/infra-0025-daily-improve.md)） |
+| 毎日の改善（`daily-improve.yml`）の Issue だけは、人間のラベルなしで始める | 人間が PR だけを見ればよいようにするため。GitHub Actions が作り、ラベル「Issue_毎日の改善」が付いた、開いている Issue かを確かめる（[infra-0025](../../docs/adr/infra-0025-daily-improve.md)） |
 | ラベルを付けた時点のタイトルと本文を Claude に渡す | 後から Issue を書き換えられても、影響しないようにするため |
 | 1分待ってから始める | 始まると Claude の利用枠を使い、不要な PR もできるため。待つ間にラベルを外せば始まらない |
 | その Issue から作った PR が開いていれば、始めない | 同じ Issue の PR が重ならないようにするため |
@@ -70,7 +70,7 @@ flowchart TD
 
 | 決めたこと | 理由 |
 | --- | --- |
-| Environment を `ai-implement` と `ai-publish` に分ける（[作り方](../notes/github-actions.md)） | `main` のワークフローからしか、トークンを読めないようにするため |
+| Environment を `ai-implement` と `ai-publish` に分ける（[作り方](../../docs/notes/github-actions.md)） | `main` のワークフローからしか、トークンを読めないようにするため |
 | 成果物にトークンが含まれていれば止める | Claude が書いたファイルから漏れるのを防ぐため。`implement` はトークンそのものを、`publish` はトークンの形をした文字列を探す |
 
 文字を分けて書くなど、形を変えられたトークンは見つけられません。
@@ -91,7 +91,7 @@ Claude が `.ai/followups/` に書いたファイルから、`publish` が1フ�
 | 項目 | 内容 |
 | --- | --- |
 | 書くこと | 判断できなかったこと、今回は対応しなかったこと、範囲外で見つけたバグ |
-| 形式 | [followup-issue.md](../../.github/followup-issue.md) で決める。足りない見出しがあれば、Issue に書き添える |
+| 形式 | [followup-issue.md](../followup-issue.md) で決める。足りない見出しがあれば、Issue に書き添える |
 | 付くラベル | 「Issue_確認待ち」。人間が内容を見て、実装するかを決める |
 
 「Issue_Workflows実行依頼」を GitHub App が付けても、実装は始まりません。起動できる人ではないためです。
@@ -112,7 +112,7 @@ Claude が `.ai/followups/` に書いたファイルから、`publish` が1フ�
 | 番号を件数で割った余りで列に分け、同じ列は1件ずつ動かす | `concurrency` には「同時に N 件まで」という指定がないため |
 | 同じ Issue の処理は、1つずつ順番に動かす | 前の実行の `finish` が次の実行の状態を上書きしたり、「Issue_作成中」が後から付いたりするため |
 
-- 列は、`ai-fix.yml` と `ai-resolve-conflict.yml` と共通です（[決め方](../../.github/scripts/claude-concurrency/choose-concurrency-group.sh)、[設定の仕方](../notes/github-actions.md)）。
+- 列は、`ai-fix.yml` と `ai-resolve-conflict.yml` と共通です（[決め方](../scripts/claude-concurrency/choose-concurrency-group.sh)、[設定の仕方](../../docs/notes/github-actions.md)）。
 - `label-new-issue.yml` も、同じ Issue の `concurrency` のグループを使います。
 
 ### 使用量の記録
