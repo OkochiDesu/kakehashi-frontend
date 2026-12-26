@@ -61,7 +61,7 @@ GitHub の設定、CI、ワークフロー、Claude Code、アプリの関係を
 
 - どの流れ（`routes`）にも出ていない、ワークフローか、Issue と PR のラベル
 - 全体の図（`overview`）から進めない流れ
-- 地図に出ていないファイル。載せないものは、`test-project-map.sh` の一覧に書く
+- 地図に出ていないファイル。載せないものは、`test-project-map.sh` の一覧に書く。アプリのコード（`app/`、`test/`、`server/`、`shared/` の下のファイル）は対象外
 
 `extra.json` か、[.github/docs/README.md](../../.github/docs/README.md) の表が指すファイルの名前を変えたり消したりすると、PR の CI が失敗し、直す名前が表示されます。
 

@@ -244,7 +244,7 @@ footer { padding: 20px 16px 40px; color: var(--soft); font-size: 13px; text-alig
   </div>
   <div id="view-labels" class="page" hidden>
     <h1>ラベル</h1>
-    <p>付いているラベルから、次にすることを探せます。「Issue_Workflows実行依頼」だけは人間が付け、ほかは自動で付け外しします。</p>
+    <p>付いているラベルから、次にすることを探せます。人間が付けるのは「Issue_Workflows実行依頼」だけ、人間が外すのは取り消した PR の「PR_自動マージ」だけで、ほかは自動で付け外しします。自動でマージした PR を取り消すと、自動マージは全体が止まります。取り消した PR から「PR_自動マージ」を外すと、再開します。</p>
     <div id="labels"></div>
   </div>
   <div id="view-parts" hidden>
