@@ -51,6 +51,7 @@ setup; echo '[x](../README.md)' >> docs/rules/a.md; expect 1 "ファイルの場
 setup; echo '[x](https://example.com/a) [y](#a) [z](../../issues?q=1) [v](../../pulls?q=1) [w](mailto:a@example.com)' >> README.md; expect 0 "外部、見出し、GitHub の画面へのリンクは調べない"
 setup; printf '```\n[x](none.md)\n```\n`[y](none.md)`\n' >> README.md; expect 0 "コードの中の例は調べない"
 setup; echo '# b' > docs/rules/b.md; expect 1 "目次への載せ忘れを見つける" "目次に載っていない文書があります: b.md"
+setup; mkdir -p .github/docs; echo '[a](a.md)' > .github/docs/README.md; echo '# a' > .github/docs/a.md; echo '# b' > .github/docs/b.md; expect 1 ".github/docs/ でも、目次への載せ忘れを見つける" "目次に載っていない文書があります: b.md"
 setup; echo '# b' > docs/rules/b.md; echo '[x](none.md)' >> README.md; expect 1 "複数の問題をすべて数える" "2件の問題があります"
 
 echo

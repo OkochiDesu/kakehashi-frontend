@@ -1,6 +1,6 @@
 # 自動修正（ai-fix.yml）
 
-PR の指摘と CI の失敗を Claude が直して返信する [ai-fix.yml](../../.github/workflows/ai-fix.yml) の、流れ、対応する範囲、設計の理由です。
+PR の指摘と CI の失敗を Claude が直して返信する [ai-fix.yml](../workflows/ai-fix.yml) の、流れ、対応する範囲、設計の理由です。
 
 ```mermaid
 flowchart TD
@@ -10,7 +10,7 @@ flowchart TD
     M(["手動実行(pr_number指定)"]) --> S
     CIF(["PR の CI（ci.yml）が失敗"]) --> S
     S -- いいえ --> Skip(["何もしない"])
-    S -- "対応しない PR に\n指摘がある" --> U["ジョブ: notify-unsupported\n(PR への書き込み)\n理由を PR のコメントに書く。\n前のコメントがあれば書き直す"]
+    S -- "対応しない PR に\n指摘がある" --> U["ジョブ: notify-unsupported\n(PR と Issue への書き込み)\n理由を PR のコメントに書く。\nAI の指摘が残っていれば、\n「PR_AI対応不可」を付ける"]
     S -- はい --> F["ジョブ: fix\n(読み取りのみ)\nClaude が指摘を確かめて直し、\n別の Claude が1回確かめる"]
     F -->|変更内容と返信のファイルだけを渡す| P["ジョブ: publish\n(kakehashi-ai の権限で書き込む)\n※Claudeは動かさない\nPR のブランチに push し、1件ずつ返信する"]
     P --> CI(["CI → ai-review.yml"])
@@ -26,9 +26,11 @@ flowchart TD
 
 - `kakehashi-ai[bot]` が作った
 - `main` 向けである
-- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../adr/infra-0020-ai-config-changes.md)）
+- Claude への制限を決めるファイル（`.github/workflows/`、`.claude/settings.json` など）を変えない。ほかの設定は変えてよい（[infra-0020](../../docs/adr/infra-0020-ai-config-changes.md)）
 
-対応しない PR に、返信していない指摘があるときは、理由と次にすることを、PR の会話欄に `github-actions[bot]` が書きます。コメントは1つの PR に1つだけで、指摘が付くたびに書き直します。
+対応しない PR に、返信していない指摘があるときは、理由と次にすることを、PR の会話欄に `github-actions[bot]` が書きます。コメントは1つの PR に1つだけで、指摘が付くたびに書き直します。AI レビューの指摘が残っていれば、ラベル「PR_AI対応不可」も付けます。
+
+直している間は、PR に「PR_AI修正中」が付きます（[付け外しの仕組み](pr-ready.md#ai-が作業中のラベル)）。
 
 ### 対応する指摘
 
@@ -69,7 +71,7 @@ flowchart TD
 | 人間が作った PR の失敗 | 何も書かない。CI の結果は PR の画面に出るので、手元で直す |
 
 - **やり直すとき**: `ai-fix.yml` の実行ログの「Re-run all jobs」を押します。「Run workflow」は指摘を集めるので、CI の失敗は直りません。
-- **ラベルが外れるとき**: CI が成功すると外れます（`clear-ci-label` ジョブ）。
+- **ラベルが外れるとき**: CI が成功し、AI レビューの指摘にすべて返信が付くと、`pr-ready.yml` が外します。片方が残っている間は外れません。
 
 ## 設計の理由
 
@@ -98,8 +100,8 @@ flowchart TD
 
 | 決めたこと | 理由 |
 | --- | --- |
-| claude-code-action の PR の信用の確認（`restrict_untrusted_prs`）を止める | 作成者の `kakehashi-ai[bot]` は App なので、action が書き込みの権限を確かめられず、`mise` の実行とファイルの書き換えを拒否するため（[infra-0014](../adr/infra-0014-claude-trust-ai-prs.md)） |
-| `--permission-mode auto` を指定する | `allowed_bots` を指定すると、action は許可の一覧にある操作しか通さず、ファイルの書き換えと `ls` が拒否されたため（[infra-0016](../adr/infra-0016-claude-permission-mode-auto.md)） |
+| claude-code-action の PR の信用の確認（`restrict_untrusted_prs`）を止める | 作成者の `kakehashi-ai[bot]` は App なので、action が書き込みの権限を確かめられず、`mise` の実行とファイルの書き換えを拒否するため（[infra-0014](../../docs/adr/infra-0014-claude-trust-ai-prs.md)） |
+| `--permission-mode auto` を指定する | `allowed_bots` を指定すると、action は許可の一覧にある操作しか通さず、ファイルの書き換えと `ls` が拒否されたため（[infra-0016](../../docs/adr/infra-0016-claude-permission-mode-auto.md)） |
 
 - 信用してよい PR かは、`select` が確かめます。
 - 拒否は、`.claude/settings.json` に許可があっても起きました。auto mode は、自動実装と同じ動き方です。
@@ -108,7 +110,7 @@ flowchart TD
 
 | 決めたこと | 理由 |
 | --- | --- |
-| 持ち主の頼みを、AI レビューの指摘で取り消さない | 持ち主に決めてもらうため。取り消すか変える指摘なら、直さずに question で返す（[infra-0017](../adr/infra-0017-owner-requests-priority.md)） |
+| 持ち主の頼みを、AI レビューの指摘で取り消さない | 持ち主に決めてもらうため。取り消すか変える指摘なら、直さずに question で返す（[infra-0017](../../docs/adr/infra-0017-owner-requests-priority.md)） |
 | 人間が書き込んだ指摘は、人間が解決する | 直ったかを確かめてもらうため。AI の指摘に人間が返信したときも同じ |
 | AI だけの指摘は、直したときだけ自動で解決済みにする | 直さなかったものを、人間が判断できるように残すため。直している間にコメントが増えたときも、解決済みにしない |
 | AI の指摘への自動の対応は、2回で終わる | AI 同士で直し続けないため。自動のレビューが2回までなので、対応も2回になる |

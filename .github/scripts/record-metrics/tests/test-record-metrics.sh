@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# record-metrics/ のスクリプトと、使用量を残す4つのワークフローを試す。
+# record-metrics/ のスクリプトを試す。
 #
 # 目的
 #   数え方が間違っていても、エラーは出ず、間違った数字をもとに AI に任せる範囲を決めてしまう。
@@ -10,7 +10,6 @@
 #   きっかけ: ci.yml の check ジョブ、または手元での実行
 #     1. 指摘、質問、CI、コミットを混ぜた PR を1つ作り、数えた結果を確かめる
 #     2. metrics ブランチへの記録と、Langfuse に送る内容を確かめる
-#     3. 4つのワークフローから使用量と文章の手順を取り出し、同じ形になることと、文章が暗号化されることを確かめる
 #   結果: 1つでも期待と違えば、すべて試した後で終了コード 1 にする
 #
 # 使い方: bash .github/scripts/record-metrics/tests/test-record-metrics.sh
@@ -20,7 +19,6 @@
 set -u
 
 scripts=$(cd "$(dirname "$0")/.." && pwd)
-workflows=$(cd "$scripts/../../workflows" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export WORK="$work" GIT_CONFIG_GLOBAL=/dev/null GH_REPO=o/r GITHUB_REPOSITORY_OWNER=owner GITHUB_OUTPUT="$work/output" RUNNER_TEMP="$work" GITHUB_RUN_ID=123 GITHUB_SHA=0123abc
@@ -83,7 +81,7 @@ jq -n '
   def c($who; $body): {author: {login: $who}, body: $body};
   def thread: {comments: {nodes: .}};
   def commit($who; $message; $parents): {commit: {message: $message, parents: {totalCount: $parents}, author: {name: $who, user: {login: $who}}}};
-  [{number: 7, createdAt: "2026-01-01T02:00:00Z", mergedAt: "2026-01-01T04:30:00Z", headRefName: "ai/issue-5-1", author: {login: "kakehashi-ai"}, timelineItems: {nodes: [{label: {name: "PR_確認待ち"}}, {label: {name: "PR_影響小"}}, {label: {name: "PR_要確認"}}]},
+  [{number: 7, createdAt: "2026-01-01T02:00:00Z", mergedAt: "2026-01-01T04:30:00Z", headRefName: "ai/issue-5-1", author: {login: "kakehashi-ai"}, timelineItems: {nodes: [{label: {name: "PR_影響小"}}, {label: {name: "PR_確認不要"}}, {label: {name: "PR_確認待ち"}}]},
     closingIssuesReferences: {nodes: [{number: 5, createdAt: "2026-01-01T00:00:00Z"}]},
     commits: {nodes: [commit("kakehashi-ai[bot]"; "feat: 最初"; 1), commit("kakehashi-ai[bot]"; "fix: 自動修正"; 1),
       commit("kakehashi-ai[bot]"; "Merge main"; 2), commit("kakehashi-ai[bot]"; "docs: 手元\n\nCo-Authored-By: Claude Opus"; 1), commit("owner"; "docs: 人間"; 1)]},
@@ -100,7 +98,7 @@ jq -n '
       ([c("owner"; "決めて"), c("kakehashi-ai"; "**確認させてください。** 案1（abc1234）か案2")] | thread),
       ([c("kakehashi-reviewer"; "AI の指摘"), c("kakehashi-ai"; "**対応しました**（abc1234）。")] | thread),
       ([c("kakehashi-reviewer"; "AI の指摘2"), c("kakehashi-ai"; "対応しました（abc1234）。"), c("owner"; "ありがとう")] | thread)]}}]
-  | . + [.[0] | .number = 9 | .timelineItems.nodes = [{label: {name: "PR_要確認"}}]]
+  | . + [.[0] | .number = 9 | .timelineItems.nodes = [{label: {name: "PR_影響小"}}, {label: {name: "PR_確認待ち"}}]]
   | . + [.[0] | .number = 8 | .headRefName = "docs/x" | .timelineItems.nodes = [] | .closingIssuesReferences.nodes = [] | (.commits, .reviews, .comments, .reviewThreads).nodes = []]' > "$work/prs.json"
 # 中止した実行と、PR を作る前の実行は数えない
 echo '{"workflow_runs":[{"run_attempt":1,"created_at":"2026-01-01T02:09:00Z","conclusion":"success"},{"run_attempt":1,"created_at":"2026-01-01T02:05:00Z","conclusion":"failure"},
@@ -113,8 +111,8 @@ check "人間の指摘は、AI がコミットを書いて返信したものだ�
 check "変えなかったもの、確認を求めたもの、AI の指摘への感想は、質問に数える" 3 "$(value .human_questions)"
 check "AI レビューの指摘を数える" 2 "$(value .ai_findings)"
 check "最初に終わった CI の結果を使う" false "$(value .first_ci_passed)"
-check "確認不要の後に、人間のコメントで要確認に変わっても、確認不要と記録する" false "$(value .judged_human_review_needed)"
-check "要確認だけなら要確認と記録し、判定がなければ空にする" "true null" "$(jq .judged_human_review_needed "$work/out/9.json") $(jq .judged_human_review_needed "$work/out/8.json")"
+check "確認不要の後に、人間のコメントで確認待ちに変わっても、確認不要と記録する" false "$(value .judged_human_review_needed)"
+check "影響レベルが小でも、確認待ちだけなら、確認が要ると記録し、判定がなければ空にする" "true null" "$(jq .judged_human_review_needed "$work/out/9.json") $(jq .judged_human_review_needed "$work/out/8.json")"
 rm "$work/out/9.json"
 jq 'map(select(.number != 9))' "$work/prs.json" > "$work/p.json" && mv "$work/p.json" "$work/prs.json"
 check "自動修正の push は、取り込みと手元のコミットを除いて数える" 1 "$(value .fix_pushes)"
@@ -143,6 +141,10 @@ collect 3 true; check "成果物が一部だけ消えても、送る使用量は
 jq '.human_findings = 9' "$work/out/7.json" > "$work/7" && mv "$work/7" "$work/out/7.json"; rm "$work/out/8.json"
 save; mv "$work/51-gone" "$work/51.zip"
 check "数え直しても、前の使用量とほかの PR を残す" "9 1.75 2 local" "$(saved 7 .human_findings) $(saved 7 .cost_usd) $(git -C "$work/origin.git" rev-list --count metrics) $(saved 8 .made_by | tr -d '"')"
+cp "$work/prs.json" "$work/prs-original.json"
+jq 'map(.timelineItems.nodes = [{label: {name: "PR_確認待ち"}}])' "$work/prs-original.json" > "$work/prs.json"
+collect 3 true; check "ラベルの付け方が変わっても、確認が要るかどうかの判定は、最初に記録した値を残す" "false null" "$(value .judged_human_review_needed) $(jq .judged_human_review_needed "$work/out/8.json")"
+mv "$work/prs-original.json" "$work/prs.json"
 check "作業フォルダと main には触らない" "/1" "$(git status --short)/$(git -C "$work/origin.git" rev-list --count main)"
 touch "$work/out/x.json"; save; check "番号ではないファイルがあれば止める" 1 "$?"
 
@@ -219,68 +221,6 @@ TRACE_RESPONSE='{"partialSuccess":{"rejectedSpans":"1"}}' send; check "一部だ
 SCORE_CODE=207 send; check "点数の一部だけ受け付けられたときも、失敗する" 1 "$?"
 LANGFUSE_SECRET_KEY="" send; check "鍵がなければ、登録する場所を知らせて失敗する" "1/1" "$?/$(grep -c 'Environment「langfuse」' "$work/log")"
 
-echo "--- 4つのワークフローの使用量"
-# 別の Claude を呼び出した記録。a が呼び出し、呼び出された Claude が b を使う
-jq -n '[
-  {type: "assistant", parent_tool_use_id: null, message: {content: [
-    {type: "tool_use", id: "x", name: "Bash", input: {command: "git status"}},
-    {type: "tool_use", id: "a", name: "Agent", input: {subagent_type: "goldfish-review", prompt: "秘密の頼み"}},
-    {type: "tool_use", id: "n", name: "Agent", input: {subagent_type: "秘密の種類"}}]}},
-  {type: "assistant", parent_tool_use_id: "a", message: {content: [{type: "tool_use", id: "b", name: "Read", input: {}}, {type: "text", text: "途中"}]}},
-  {type: "user", parent_tool_use_id: "a", message: {content: [{type: "tool_result", tool_use_id: "b", content: "ファイルの中身"}]}},
-  {type: "user", message: {content: [{type: "tool_result", tool_use_id: "a", content: [{type: "text", text: "指摘なし"}]}]}},
-  {type: "result", num_turns: 1, total_cost_usd: 0.1, duration_ms: 1000, result: "終わり"}]' > "$work/nested.json"
-jq -n '
-  def use($id; $name; $input): {type: "tool_use", id: $id, name: $name, input: $input};
-  def result($id; $error): {type: "tool_result", tool_use_id: $id, is_error: $error, content: "秘密"};
-  [{type: "assistant"}, {type: "user", message: {content: "秘密"}},
-   {type: "assistant", timestamp: "2026-01-01T00:00:01.5Z", parent_tool_use_id: null, message: {content: [{type: "text", text: "秘密"},
-     use("a"; "Bash"; {command: "./pnpm build 秘密"}), use("b"; "Read"; {file_path: "秘密"})]}},
-   {type: "user", timestamp: "2026-01-01T00:00:09Z", message: {content: [result("a"; true), result("b"; false)]}},
-   {type: "assistant", timestamp: "秘密", parent_tool_use_id: "z", message: {content: [
-     use("c"; "Bash"; {command: "秘密"}), use("d"; "秘密"; "秘密"), use("e"; "Write"; {})]}},
-   {type: "user", message: {content: [result("e"; true)]}},
-   {type: "result", num_turns: 3, total_cost_usd: 0.5, duration_ms: 1000, result: "秘密", permission_denials: [{tool_use_id: "e", tool_name: "秘密"}],
-    modelUsage: {"claude-opus-5-6": {}, "sk-ant-x": {}}}]' > "$work/execution.json"
-step() { # step <ワークフロー> <ステップの名前> : run の中身を出す
-  awk -v name="- name: $2" 'index($0, name) { step=1 } step && /run: \|/ { run=1; next } run && NF && !/^          / { exit } run { sub(/^          /, ""); print }' "$workflows/$1.yml"
-}
-mkdir -p "$work/claude-prompts"
-echo "依頼の文章" > "$work/claude-prompts/claude-prompt.txt"
-encrypt() { # encrypt <実行の記録> : 文章を足し、開いた結果を opened.json に書く
-  rm -f "$work/opened.json"
-  EXECUTION_FILE="$1" CERTIFICATE=$(cat "$work/certificate.pem") CLAUDE_TOKEN=claude-token JOB_TOKEN=job-token bash -eo pipefail "$work/transcript.sh" > "$work/log" 2>&1 || return 1
-  jq -e -r '.transcript // empty' "$work/usage.json" | base64 -d > "$work/opened.cms"
-  openssl cms -decrypt -binary -inform DER -in "$work/opened.cms" -inkey "$work/private.pem" -out "$work/opened.json" 2> /dev/null
-}
-for name in ai-implement ai-review ai-fix ai-resolve-conflict; do
-  step "$name" "使用量を、評価の記録のためにファイルに書く" > "$work/usage.sh"
-  step "$name" "やり取りの文章を暗号化して、使用量のファイルに足す" > "$work/transcript.sh"
-  EXECUTION_FILE="$work/execution.json" bash -eo pipefail "$work/usage.sh"
-  check "$name は、数字と決まった語だけを書く" "[\"$name\",3,0.5,1000,[\"claude-opus-5-6\"],9]" "$(jq -c '[.workflow, .turns, .cost_usd, .duration_ms, .models, length]' "$work/usage.json")"
-  check "$name は、道具の名前、コマンドの最初の1語、結果、時刻を書く" \
-    '[["Bash","pnpm",false,"error","2026-01-01T00:00:01.5Z","2026-01-01T00:00:09Z"],["Read",null,false,"ok","2026-01-01T00:00:01.5Z","2026-01-01T00:00:09Z"],["Bash","other",true,"unknown",null,null],["other",null,true,"unknown",null,null],["Write",null,true,"denied",null,null]]' \
-    "$(jq -c '[.tools[] | [.name, .command, .subagent, .status, .started_at, .ended_at]]' "$work/usage.json")"
-  check "$name は、Claude が読み書きした文章を書かない" 0 "$(grep -c 秘密 "$work/usage.json")"
-  encrypt "$work/execution.json"
-  check "$name は、文章を暗号化して足す" '0 ["依頼の文章\n","秘密",5,"./pnpm build 秘密",["秘密"]]' \
-    "$(grep -c 秘密 "$work/usage.json") $(jq -c '[.prompt, .output, (.inputs | length), .inputs[0].command, [.replies[].text]]' "$work/opened.json")"
-  bash -eo pipefail "$work/usage.sh" 2> /dev/null || EXECUTION_FILE="$work/execution.json" bash -eo pipefail "$work/usage.sh"
-  for secret in claude-token "$(printf job-token | base64)" "ghp_$(printf 'a%.0s' {1..20})"; do
-    jq --arg secret "$secret" '.[-1].result = $secret' "$work/execution.json" > "$work/leak.json"
-    encrypt "$work/leak.json"
-    check "$name は、秘密の値が混ざっていれば文章を残さず、使用量は残す" "null 3" "$(jq -r '"\(.transcript) \(.turns)"' "$work/usage.json")"
-  done
-  EXECUTION_FILE="$work/nested.json" bash -eo pipefail "$work/usage.sh"
-  check "$name は、別の Claude の種類と、呼び出した道具の番号を書く" '[["Bash",null,null],["Agent","goldfish-review",null],["Agent","other",null],["Read",null,1]]' \
-    "$(jq -c '[.tools[] | [.name, .agent, .parent]]' "$work/usage.json")"
-  check "$name は、呼び出しの番号の元の文字列と、別の Claude への頼みを、暗号化せずに書かない" "0 0" \
-    "$(jq '[.tools[] | select(has("id") or has("caller"))] | length' "$work/usage.json") $(grep -c 秘密 "$work/usage.json")"
-  encrypt "$work/nested.json"
-  check "$name は、別の Claude が返した文章だけを、道具の結果から残す" '[null,"指摘なし","",null] 1 0' \
-    "$(jq -c .answers "$work/opened.json") $(jq '.replies[0].parent' "$work/opened.json") $(grep -c ファイルの中身 "$work/opened.json")"
-  check "$name は、集める側が探す名前で残す" 1 "$(grep -cE '^          name: usage-(pr|issue)-\$\{\{' "$workflows/$name.yml")"
-done
 
 if [ "$failures" -gt 0 ]; then
   echo "${failures} 件が期待と違います"

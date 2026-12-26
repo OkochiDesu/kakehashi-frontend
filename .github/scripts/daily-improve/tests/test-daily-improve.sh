@@ -68,11 +68,12 @@ check "依頼のフォームと同じ見出しにする" 4 "$(grep -cE '(^|--bod
 check "直すところがなければ、何もせずに成功する" "0 0 0" "$(create '.found = false | .title = "" | .changes = []')"
 change() { create ".changes = [{path: \"$1\", status: \"$2\", what: \"w\"}]"; }
 check "新しい文書は頼める" "0 1 1" "$(change docs/notes/b.md added)"
+check ".github/ の文書も頼める" "0 1 1" "$(change .github/docs/b.md added)"
 check "新しいテストは頼める" "0 1 1" "$(change test/B.test.ts added)"
 check "今あるテストの変更は頼めない" "1 0 0" "$(change test/A.test.ts modified)"
 check "今あるテストを「追加」と書いても頼めない" "1 0 0" "$(change test/A.test.ts added)"
 check "ない文書の「変更」は頼めない" "1 0 0" "$(change docs/notes/c.md modified)"
-for path in docs/.claude/rules/x.md docs/rules/x.md docs/adr/x.md docs/TODO.md .github/x.md app/A.vue CLAUDE.md docs/../CLAUDE.md docs/../.github/x.md docs//rules/x.md docs//adr/y.md; do
+for path in docs/.claude/rules/x.md docs/rules/x.md docs/adr/x.md docs/TODO.md .github/x.md .github/docs/CLAUDE.md .github/docs/../x.md .github/workflows/README.md app/A.vue CLAUDE.md docs/../CLAUDE.md docs/../.github/x.md docs//rules/x.md docs//adr/y.md; do
   check "範囲の外は頼めない: $path" "1 0 0" "$(change "$path" added)"
 done
 check "/ を重ねても、今ある設計判断の変更は頼めない" "1 0 0" "$(change docs//adr/x.md modified)"

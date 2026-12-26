@@ -11,7 +11,7 @@
 #   - ここにないラベルは、GitHub から消える。画面で作ったラベルも、次の同期で消える
 #   - Issue 用は「Issue_」、PR 用は「PR_」で始め、日本語を含める（docs/adr/infra-0009-pr-ready-label.md）。
 #     コードの中の名前がここにあるかは、scripts/sync-labels/tests/test-sync-labels.sh が調べる
-#   - Issue の状態のラベルは、進む順番に並べる。変えるときは README.md の「Issue の状態」と、
+#   - Issue の状態のラベルは、進む順番に並べる。変えるときは status.md の「Issue の状態」と、
 #     scripts/ai-implement/set-status.sh も直す
 
 # Issue の状態（scripts/ai-implement/set-status.sh）
@@ -30,6 +30,9 @@
 - name: "Issue_PR作成済み"
   color: "#c2e0c6"
   description: "PR ができた。続きは PR で確認する"
+- name: "Issue_引き継ぎ済み"
+  color: "#c5def5"
+  description: "ファイルを変えずに終わり、続きを別の Issue に引き継いだ。引き継ぎ先はコメントにある"
 
 # Issue の種類
 - name: "Issue_毎日の改善"
@@ -37,21 +40,36 @@
   description: "毎日の改善で AI が作った Issue。実装は自動で始まる"
 
 # PR の状態（pr-ready.yml、ai-fix.yml、pr-conflict-scan.yml、ai-resolve-conflict.yml）
+- name: "PR_AIレビュー中"
+  color: "#fbca04"
+  description: "AI がレビューしている。終わるまで待つ"
+- name: "PR_AI修正中"
+  color: "#fef2c0"
+  description: "AI が、指摘、CI の失敗、main との競合のどれかを直している。終わるまで待つ"
 - name: "PR_確認待ち"
   color: "#0e8a16"
-  description: "CI、AI レビュー、指摘への対応が終わった。人間がレビューしてよい"
-- name: "PR_影響小"
+  description: "CI と AI の作業が終わった。人間が確認してマージする"
+- name: "PR_確認不要"
   color: "#c2e0c6"
-  description: "確認不要と判定した（影響レベル小で、AI レビューの指摘なし）。自動マージの対象"
+  description: "CI と AI の作業が終わり、影響レベル小で AI レビューの指摘もない。自動マージの対象"
 - name: "PR_自動マージ"
   color: "#5319e7"
   description: "人間の承認なしで自動でマージした。取り消した PR から外すと、自動マージが再開する"
-- name: "PR_要確認"
-  color: "#fbca04"
-  description: "人間が内容を確かめる必要がある"
+- name: "PR_人間マージ"
+  color: "#1d76db"
+  description: "人間が確認してマージした"
+- name: "PR_影響小"
+  color: "#d4c5f9"
+  description: "文書、テストの追加など。マージした後も残る"
+- name: "PR_影響中"
+  color: "#f9d0c4"
+  description: "AI が従うルールと設計判断、今あるテストの変更など。マージした後も残る"
+- name: "PR_影響大"
+  color: "#e99695"
+  description: "ワークフロー、スクリプト、アプリ本体など。マージした後も残る"
 - name: "PR_AI対応不可"
   color: "#d93f0b"
-  description: "CI の失敗を AI が直さなかった。人間か手元の Claude Code が直す"
+  description: "CI の失敗か AI レビューの指摘を、AI が直さない。人間か手元の Claude Code が直す"
 - name: "PR_競合あり"
   color: "#b60205"
   description: "main と競合していて、AI が解消しない。人間か手元の Claude Code が解消する"

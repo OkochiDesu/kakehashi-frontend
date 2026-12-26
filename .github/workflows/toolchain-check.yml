@@ -4,7 +4,7 @@
 #   開発環境の定義を誤って変えると、次にコンテナを作り直すまで壊れていることに気づけない。
 #   壊れた定義が main に入る前に、PR で見つける。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/toolchain-check.md）
 #
 #   きっかけ: mise.toml、.devcontainer/ などを変える PR の作成と、その PR への push。または手動の実行
 #     │

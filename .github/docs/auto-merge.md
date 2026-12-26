@@ -1,10 +1,10 @@
 # 影響の小さい PR の自動マージ（pr-ready.yml）
 
-影響レベル小の PR を、人間の承認なしでマージする仕組みです。[pr-ready.yml](../../.github/workflows/pr-ready.yml) の `merge` ジョブが行います。リポジトリの変数 `AUTO_MERGE` が `on` のときだけ動きます。
+影響レベル小の PR を、人間の承認なしでマージする仕組みです。[pr-ready.yml](../workflows/pr-ready.yml) の `merge` ジョブが行います。リポジトリの変数 `AUTO_MERGE` が `on` のときだけ動きます。
 
 ```mermaid
 flowchart TD
-    A["PR_影響小 が付いた"] --> B{"AUTO_MERGE が on？"}
+    A["PR_確認不要 が付いた"] --> B{"AUTO_MERGE が on？"}
     B -->|いいえ| H(["人間がマージする"])
     B -->|はい| C{"自動でマージした PR が\n取り消されている？"}
     C -->|はい| H
@@ -15,10 +15,9 @@ flowchart TD
 
 ## マージする条件
 
-`PR_影響小` が付く条件（[判定の説明](pr-impact.md)）に、次の3つを加えます。ラベルが付いた後の変化を見落とさないように、マージの直前にすべて調べ直します。
+`PR_確認不要` が付く条件（[判定の説明](pr-impact.md)）に、次の2つを加えます。ラベルが付いた後の変化を見落とさないように、マージの直前にすべて調べ直します。
 
 - 今の版で、CI（`check`）と、人間の作業の検査（`human-tasks`）が成功している
-- 解決していない会話がない
 - 調べた後に push されていない
 
 ## 人間がすること
@@ -26,11 +25,11 @@ flowchart TD
 | 場面 | すること |
 | --- | --- |
 | マージの前に自分で確かめたい PR がある | PR にコメントする。自動ではマージしなくなる |
-| 自動でマージされた PR を見たい | ラベル `PR_自動マージ` で絞る |
+| 自動でマージされた PR を見たい | ラベル `PR_自動マージ` で絞る。人間がマージした PR は `PR_人間マージ` |
 | 間違いを見つけた | その PR の「Revert」を押し、できた PR をマージする。取り消しの PR を作った時点で、自動マージは全体が止まる |
 | 取り消しの後に再開する | 取り消した PR から、ラベル `PR_自動マージ` を外す |
 | すぐに止めたい | `gh variable delete AUTO_MERGE` を実行する。動いている実行があれば、Actions の画面で止める |
-| 解決していない会話で止まっている | 内容を確かめて「Resolve conversation」を押す。次に `pr-ready.yml` が動いたときにマージする |
+| 解決していない会話か、「マージ前に人間がすること」が残っている | `PR_確認待ち` が付く。会話を解決するか、チェックを付けると、次に `pr-ready.yml` が動いたときに `PR_確認不要` に変わり、マージする |
 
 取り消しは、「Revert」で作った PR か、`main` に入った `git revert` のコミットで見つけます。別の PR で内容を直しただけでは、止まりません。
 
@@ -40,7 +39,7 @@ flowchart TD
 
 ### 1. マージ専用の GitHub App を作る
 
-[App の作成画面](https://github.com/settings/apps/new)で、`kakehashi-merger` を作ります。手順は [Claude 用の App](../notes/github-app.md#作り方) と同じで、権限だけが違います。
+[App の作成画面](https://github.com/settings/apps/new)で、`kakehashi-merger` を作ります。手順は [Claude 用の App](../../docs/notes/github-app.md#作り方) と同じで、権限だけが違います。
 
 | 項目 | 設定 |
 | --- | --- |
@@ -95,4 +94,4 @@ gh variable set AUTO_MERGE --body on
 | 止まったことを、別の場所に記録しない | 取り消しの記録とラベルから毎回調べれば、記録とのずれが起きないため |
 | 止まっているときも、実行は失敗にしない | 止めた人間は知っているため。失敗にすると、PR が動くたびに失敗が増える |
 
-方法を選んだ理由は [infra-0026](../adr/infra-0026-auto-merge.md) にあります。
+方法を選んだ理由は [infra-0026](../../docs/adr/infra-0026-auto-merge.md) にあります。

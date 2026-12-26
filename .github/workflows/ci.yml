@@ -4,7 +4,7 @@
 #   手元での確認だけに頼ると、確かめ忘れた変更が main に入る。
 #   どの PR でも同じ検査を自動で行い、人間が確認する前に問題を見つける。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/ci.md）
 #
 #   きっかけ: PR の作成、PR への push、下書きの解除。または手動の実行
 #     │
@@ -21,7 +21,7 @@
 #   - ジョブの名前「check」は、main の保護で成功を必須にしている。変えると、どの PR もマージできなくなる
 #   - ワークフローの名前「CI」は、ai-review.yml と ai-fix.yml がきっかけと条件に使う。変えるときは3つとも直す
 #   - ステップの名前「文書のリンク切れと、目次への載せ忘れを調べる」と「アプリのビルドとテストを行う」は、
-#     scripts/ai-fix/select-findings.sh の fixable_steps（AI が直す失敗）が使う。変えるときは両方を直す（食い違いは test-ai-fix.sh が見つける）
+#     scripts/ai-fix/collect-ci-failure.sh の fixable_steps（AI が直す失敗）が使う。変えるときは両方を直す（食い違いは test-ai-fix.sh が見つける）
 
 name: CI
 

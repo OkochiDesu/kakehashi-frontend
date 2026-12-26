@@ -4,7 +4,7 @@
 
 `kakehashi-ai` は、Claude が GitHub に投稿するときの身分として使う GitHub App です。App の権限で投稿すると、人間のアカウントではなく `kakehashi-ai[bot]` と表示されます。
 
-自動実装（`.github/workflows/ai-implement.yml`）、指摘への自動の対応（`ai-fix.yml`）、main との競合の解消（`ai-resolve-conflict.yml`）、手元の Claude Code の投稿で使います。PR のレビューと、影響の小さい PR のマージには、別の App を使います（[レビュー用の App](#レビュー用の-app)、[マージ専用の App](../workflows/auto-merge.md#準備)）。
+自動実装（`.github/workflows/ai-implement.yml`）、指摘への自動の対応（`ai-fix.yml`）、main との競合の解消（`ai-resolve-conflict.yml`）、手元の Claude Code の投稿で使います。PR のレビューと、影響の小さい PR のマージには、別の App を使います（[レビュー用の App](#レビュー用の-app)、[マージ専用の App](../../.github/docs/auto-merge.md#準備)）。
 
 ## 仕組み
 

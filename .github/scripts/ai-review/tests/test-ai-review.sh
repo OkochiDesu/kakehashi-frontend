@@ -56,14 +56,10 @@ case "$*" in
     echo submit >> "$WORK/calls"; [ "$FAIL" != submit ] || exit 1
     jq -c . "$6" >> "$WORK/submitted.jsonl" ;;
   "api --method DELETE repos/o/r/pulls/7/reviews/"*) echo "delete:${4##*/}" >> "$WORK/calls" ;;
-  *"/pulls/7/files?"*) if [ -n "${CHANGED:-}" ]; then echo "[{\"filename\": \"$CHANGED\", \"status\": \"modified\"}]"; exit; fi
-    echo '[{"filename":"日本語.txt"},{"filename":"image.png"},{"filename":"new.txt","status":"renamed","previous_filename":"old.txt","patch":"@@ -5,2 +5,2 @@\n e\n-f\n+F"}]' ;;
+  *"/pulls/7/files?"*) echo '[{"filename":"日本語.txt"},{"filename":"image.png"},{"filename":"new.txt","status":"renamed","previous_filename":"old.txt","patch":"@@ -5,2 +5,2 @@\n e\n-f\n+F"}]' ;;
   *"/reviews?"*) cat "$WORK/reviews.json" ;;
   *"/issues/7/comments?"*) if [ -f "$WORK/issue-comments.json" ]; then cat "$WORK/issue-comments.json"; else echo "[]"; fi ;;
   *"/comments?"*) cat "$WORK/comments.json" ;;
-  "api repos/o/r/pulls/7") jq --argjson commits "$COMMITS" '{head: {ref: .headRefName}, body, commits: $commits}' "$WORK/pr.json" ;;
-  *"/issues/7/timeline?"*) [ -n "${FAIL_TIMELINE:-}" ] && exit 1; echo "[{\"event\": \"${EVENT:-committed}\"}]" ;;
-  "api repos/o/r/pulls/7 --jq .changed_files") if [ -n "${CHANGED:-}" ]; then echo 1; else echo 3; fi ;;
   *) echo "想定していない gh: $*" >&2; exit 1 ;;
 esac
 GH
@@ -76,13 +72,13 @@ pr() { # pr [変える項目（jq の式）]
 }
 reviews() { # reviews <レビュー役が見た版...>。「版:manual」は手動の実行のレビュー、「版:quoted」は本文の途中に MANUAL_MARKER の HTML コメントを書き写したレビュー
   printf '%s\n' "$@" | jq -R 'select(. != "") | split(":") | {user: {login: "kakehashi-reviewer[bot]"}, commit_id: .[0],
-    body: ("本文" + (if .[1] == "manual" then "\n" + env.MANUAL_MARKER elif .[1] == "quoted" then "\n" + env.MANUAL_MARKER + "\n見た結果です" else "" end))}' | jq -s '. + [{user: {login: "owner"}, commit_id: "new"}]' > "$work/reviews.json"
+    body: ("本文" + (if .[1] == "manual" then "\n" + env.MANUAL_MARKER elif .[1] == "quoted" then "\n" + env.MANUAL_MARKER + "\n見た結果です" else "" end))}' | jq -s '. + [{user: {login: "owner", type: "User"}, commit_id: "new"}]' > "$work/reviews.json"
 }
 
 echo "--- レビューする PR を選ぶ"
 selected() { # selected <説明> <期待する出力（空白区切り）> [きっかけ]
   : > "$GITHUB_OUTPUT"
-  COMMITS="${COMMITS:-3}" HEAD_BRANCH=feat/a HEAD_SHA=new GITHUB_EVENT_NAME="${3:-workflow_run}" bash "$scripts/select-pr.sh" > "$work/out" 2>&1
+  HEAD_BRANCH=feat/a HEAD_SHA=new GITHUB_EVENT_NAME="${3:-workflow_run}" bash "$scripts/select-pr.sh" > "$work/out" 2>&1
   check "$1" "0 $2" "$? $(paste -sd' ' "$GITHUB_OUTPUT")"
 }
 go() { echo "go=true pr=7 sha=new round=$1 total=${2:-$1}"; } # go <自動の何回目か> [通しの何回目か]
@@ -102,17 +98,7 @@ pr '.isCrossRepository = true'; selected "fork の PR は見ない" go=false
 selected "手動でも、fork の PR は見ない" go=false workflow_dispatch
 pr '.author.login = "app/dependabot"'; selected "Dependabot の PR は見ない" go=false
 pr '.state = "MERGED"'; selected "手動でも、閉じた PR は見ない" go=false workflow_dispatch
-first='.headRefName = "ai/issue-5-1" | .body = "本文\n\n## 別の Claude によるレビュー\n\n1回行いました"'
-pr "$first"; : > "$GITHUB_OUTPUT"; COMMITS=1 HEAD_BRANCH=feat/a HEAD_SHA=new GITHUB_EVENT_NAME=workflow_run bash "$scripts/select-pr.sh" > /dev/null 2>&1
-check "自動実装が作ったばかりの PR は見ない" "0 go=false pr=7 notice<<NOTICE_END" "$? $(head -n 3 "$GITHUB_OUTPUT" | paste -sd' ')"
-check "確かめる見出しが、自動実装の指示にある" 1 "$(grep -c '要約の「別の Claude によるレビュー」には' "$scripts/../../workflows/ai-implement.yml")"
-check "自動実装が作ったばかりの PR では、PR に書く理由と、確かめた版と実行ログを出す" "1/1/NOTICE_END" "$(grep -c '別の Claude によるレビュー' "$GITHUB_OUTPUT")/$(grep -cF '確かめた版: `new`（[実行ログ](https://github.com/o/r/actions/runs/1)）' "$GITHUB_OUTPUT")/$(tail -n 1 "$GITHUB_OUTPUT")"
-CHANGED=docs/a.md COMMITS=1 selected "自動実装が作ったばかりでも、人間が確かめるファイルがなければ見る" "$(go 1)"
-COMMITS=2 selected "自動実装の PR も、直した後は見る" "$(go 1)"
-EVENT=head_ref_force_pushed COMMITS=1 selected "コミットを作り直して1つのままにした版は見る" "$(go 1)"
-FAIL_TIMELINE=1 COMMITS=1 selected "履歴を読み取れなければ見る" "$(go 1)"
-pr "$first"' | .body = "> 要約を書かずに終わりました。別の Claude によるレビューの結果も確かめられません"'; COMMITS=1 selected "作る前のレビューの結果がない PR は見る" "$(go 1)"
-pr "$first"' | .headRefName = "feat/a"'; COMMITS=1 selected "自動実装のブランチでなければ、見出しがあっても見る" "$(go 1)"
+pr '.headRefName = "ai/issue-5-1" | .body = "本文\n\n## 別の Claude によるレビュー\n\n1回行いました"'; selected "自動実装が作ったばかりの PR も、作る前のレビューとは別に見る" "$(go 1)"
 
 echo "--- 材料を集める"
 export GITHUB_EVENT_NAME=workflow_run
@@ -129,9 +115,9 @@ check "初回: 成功し、前回の材料は作らない" "0/changes.diff reque
 check "依頼に、閉じる Issue の本文も含む" 1 "$(grep -c 依頼の本文 .ai/review/request.md)"
 check "差分に、日本語のファイル名と削除を含む" 2 "$(grep -cE '^\+\+\+ (b/日本語.txt|/dev/null)' .ai/review/changes.diff)"
 # o は GH_REPO の持ち主。持ち主の頼みだけを依頼に含める
-echo '[{"user":{"login":"o"},"body":"1行を足して"},{"user":{"login":"o"},"body":"Claude Code からの返信です。足しました"},{"user":{"login":"x"},"body":"ほかの人の頼み"}]' > "$work/issue-comments.json"
-echo '[{"id":3,"path":"a","line":1,"user":{"login":"o"},"body":"ここも直して"}]' > "$work/comments.json"
-jq '. + [{"user":{"login":"o"},"body":"本文で頼む"},{"user":{"login":"x"},"body":"ほかの人の本文"}]' "$work/reviews.json" > "$work/r.json" && mv "$work/r.json" "$work/reviews.json"
+echo '[{"user":{"login":"o","type":"User"},"body":"1行を足して"},{"user":{"login":"o","type":"User"},"body":"Claude Code からの返信です。足しました"},{"user":{"login":"x","type":"User"},"body":"ほかの人の頼み"}]' > "$work/issue-comments.json"
+echo '[{"id":3,"path":"a","line":1,"user":{"login":"o","type":"User"},"body":"ここも直して"}]' > "$work/comments.json"
+jq '. + [{"user":{"login":"o","type":"User"},"body":"本文で頼む"},{"user":{"login":"x","type":"User"},"body":"ほかの人の本文"}]' "$work/reviews.json" > "$work/r.json" && mv "$work/r.json" "$work/reviews.json"
 rm -r .ai; HEAD_SHA="$second" bash "$scripts/collect-pr.sh" > /dev/null 2>&1
 check "持ち主が会話欄と行へのコメントで頼んだことを、依頼に含める" "2/1" "$(grep -cE '^(1行を足して|ここも直して)$' .ai/review/request.md)/$(grep -c '^## a:1$' .ai/review/request.md)"
 check "ほかの人の頼みと、Claude の返信は含めない" 0 "$(grep -cE 'ほかの人の頼み|足しました|ほかの人の本文' .ai/review/request.md)"
@@ -212,7 +198,7 @@ finding 2 x 知らない種類 | post "決めていない影響の種類があ�
 enum=$(sed -n 's/.*"impact":{"enum":\(\[[^]]*\]\).*/\1/p' "$scripts/../../workflows/ai-review.yml")
 for impact in $(jq -r '.[]' <<< "$enum"); do finding 2 x "$impact"; done | post "ワークフローの「影響の種類」をすべて扱える" 0
 check "種類は10個で、High が4、Medium が4、Low が2" "10/4,4,2" "$(jq length <<< "$enum")/$(posted .body | sed -nE 's/^\| (High|Medium|Low)[^|]*\| ([0-9]+) .*/\2/p' | paste -sd,)"
-missing=$(while IFS= read -r impact; do grep -qF "| $impact |" "$scripts/../../../docs/workflows/ai-review.md" || echo "$impact"; done < <(jq -r '.[]' <<< "$enum"))
+missing=$(while IFS= read -r impact; do grep -qF "| $impact |" "$scripts/../../../.github/docs/ai-review.md" || echo "$impact"; done < <(jq -r '.[]' <<< "$enum"))
 check "説明の表にも、すべての種類がある" "" "$missing"
 : | ROUND=2 TOTAL=3 post "指摘がなくても書き込む" 0
 check "自動のレビューの見出しにも、手動を含めた通しの番号を書く" "## AI レビュー（3回目）: 指摘なし" "$(posted '.body | split("\n")[0]')"

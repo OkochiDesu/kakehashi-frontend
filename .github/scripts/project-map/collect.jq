@@ -76,7 +76,7 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
        {region: "app", label: ($p | ltrimstr("app/")),
         group: ([$extra.architecture.layers[] | select(.packages | any(. as $k | $p | contains("/" + $k + "/"))) | .name] | first // "アプリ本体")}
      elif $p | test("^test/.+\\.test\\.ts$") then {region: "app", group: "テスト", label: ($p | ltrimstr("test/"))}
-     elif $p | test("^docs/(rules|notes|workflows)/") and $b != "README.md" then {region: "docs", label: ($f.text | markdown.label)}
+     elif $p | test("^(docs/(rules|notes)|\\.github/docs)/") and $b != "README.md" then {region: "docs", label: ($f.text | markdown.label)}
      elif $p == "docs/TODO.md" or $p == "SECURITY.md" or $p == "README.md" then {region: "docs", label: ($p | base)}
      else empty end)
   + {id: $p, path: $p}
@@ -155,7 +155,8 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
       ($on.repository_dispatch?.types? // [] | aslist[] | . as $type | $workflows[]
         | select(.path != $p and (.yaml | tostring | contains("/dispatches") and contains($type))) | {from: .path, to: $p, label: "依頼"}),
       # ワークフロー → 使うもの（ジョブごと）
-      ($w.yaml.jobs | to_entries[] | .key as $job | .value | tostring as $s
+      # $SCRIPTS は、Claude が動いた後に GitHub から取り直した claude-output/ のフォルダ
+      ($w.yaml.jobs | to_entries[] | .key as $job | (.value | tostring | gsub("\\$SCRIPTS/"; ".github/scripts/claude-output/")) as $s | .value
         | ($file_nodes[] | select(.id != $p and .id != "README.md" and .id != "CLAUDE.md" and .id != "SECURITY.md" and .id != "mise.toml" and (.path as $q | $s | contains($q))) | {from: $p, to: .id, label: $job}),
           ($file_nodes[] | select(.path | startswith(".claude/agents/")) | select(.label as $l | $s | contains($l)) | {from: "claude-actions", to: .id, label: "レビューを依頼"}),
           (select($s | test("\\./\\.github/actions/[a-z-]+")) | $s | found("\\./(\\.github/actions/[a-z-]+)")[] | {from: $p, to: "\(.)/action.yml", label: $job}),
@@ -168,7 +169,9 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
           (select($job as $j | $ruleset and ([$ruleset.rules[] | .parameters.required_status_checks? // [] | .[].context] | index($j))) | {from: "main-rule", to: $p, label: "成功が必須"}))]
   # スクリプトと Claude の設定が、コメント以外で触れているファイル
   + [$file_nodes[] | select(.region == "scripts" or .region == "claude" or .region == "env") | select(.id != "CLAUDE.md" and (.id | endswith("/collect.jq") | not)) | . as $n
-      | ($text[$n.path] | if $n.path | endswith(".md") then . else [lines[] | select(test("^\\s*#") | not)] | join("\n") end) as $body
+      | ($text[$n.path] | if $n.path | endswith(".md") then . else [lines[] | select(test("^\\s*#") | not)] | join("\n") end
+          # jq の include は、拡張子を付けずに書く
+          | gsub("include \"(?<name>[a-z-]+)\""; "\(.name).jq")) as $body
       | $file_nodes[] | select(.id != $n.id and .region != "app" and .region != "docs" or (.path | startswith("docs/rules/")))
       | (.path | token) as $token
       | select(.id != $n.id and $token and ($token | contains("/") or test("\\.(sh|jq|awk)$")) and ($body | mentions($token))) | {from: $n.id, to: .id, label: "使う"}]

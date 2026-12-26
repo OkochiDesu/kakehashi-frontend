@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文書のリンク切れと、docs/ の目次への載せ忘れを調べる。
+# 文書のリンク切れと、docs/ と .github/docs/ の目次への載せ忘れを調べる。
 #
 # 目的
 #   AI も人間も目次から文書を探すので、リンク切れや載せ忘れがあると、必要なルールに気づけない。
@@ -9,7 +9,7 @@
 #
 #   きっかけ: ci.yml の check ジョブ、または手元での実行
 #     1. Markdown から、リポジトリの中へのリンクを取り出し、リンク先があるか調べる
-#     2. docs/ の各フォルダで、README.md の目次に載っていない文書を探す
+#     2. docs/ の各フォルダと .github/docs/ で、README.md の目次に載っていない文書を探す
 #   結果: 見つかったものをすべて表示し、1つでもあれば終了コード 1 にする
 #
 # 使い方: bash .github/scripts/ci/check-docs.sh（調べたいリポジトリの中で実行する）
@@ -39,7 +39,7 @@ while IFS= read -r file; do
   while IFS= read -r link; do
     # GitHub の画面（Issue、PR、Actions）へのリンクは、ファイルではない
     case "$link" in
-      ../../issues | ../../pulls | ../../actions/*) continue ;;
+      ../../issues | ../../pulls | ../../actions/* | ../../../issues | ../../../pulls | ../../../actions/*) continue ;;
     esac
     if [ ! -e "$(dirname "$file")/$link" ]; then
       report "$file" "リンク先がありません: $link"
@@ -48,7 +48,7 @@ while IFS= read -r file; do
 done < <(git ls-files -- '*.md' ':!.claude/skills/tech-writing/references/')
 
 # 目次にない文書は、AI も人間も気づけない
-for index in docs/*/README.md; do
+for index in docs/*/README.md .github/docs/README.md; do
   [ -f "$index" ] || continue
   dir=$(dirname "$index")
   listed=$(links "$index")

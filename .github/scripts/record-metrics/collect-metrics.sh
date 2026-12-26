@@ -11,7 +11,7 @@
 #     1. 直近の DAYS 日にマージされた、kakehashi-ai[bot] の PR を集める
 #     2. metrics ブランチに記録済みの PR を除く。RESEND が true なら除かない
 #     3. PR ごとに、最初の CI の結果と、Claude を動かしたジョブの使用量を読む。
-#        成果物が消えた使用量は、metrics ブランチに記録済みのものを使う
+#        成果物が消えた使用量と、確認が要るかどうかの判定は、metrics ブランチに記録済みのものを使う
 #     4. 数えて、1つの JSON にする … summarize-pr.jq
 #   結果: OUT に <PR の番号>.json ができる。ステップの出力に count（件数）を書く。
 #         番号、数字、時刻、決まった語だけを書く。例外は使用量の transcript で、Claude とのやり取りの文章が暗号化されて入る。
@@ -94,12 +94,16 @@ while IFS= read -r pr; do
   issue=$(jq -r '.headRefName | capture("^ai/issue-(?<n>[0-9]+)-").n // empty' <<< "$pr")
   if [ -n "$issue" ]; then usage "usage-issue-$issue" >> "$work/usage"; fi
   # 成果物は30日で1つずつ消えるので、記録済みの使用量と合わせ、重なりを除く
+  echo null > "$work/before"
   if [ -n "$saved" ] && git cat-file -e "$saved:prs/$number.json" 2> /dev/null; then
-    git show "$saved:prs/$number.json" | jq -c '.usage[]' >> "$work/usage"
+    git show "$saved:prs/$number.json" > "$work/before"
+    jq -c '.usage[]' "$work/before" >> "$work/usage"
   fi
   jq -s 'unique_by([.finished_at, .workflow])[]' "$work/usage" > "$work/usage-all"
-  jq -f "$here/summarize-pr.jq" --slurpfile ci "$work/ci.json" --slurpfile usage "$work/usage-all" \
-    --arg owner "${GITHUB_REPOSITORY_OWNER}" <<< "$pr" > "$OUT/$number.json"
+  # ラベルの付け方は変わるので、判定は、最初に記録した値を残す。数え直すと、当時と違う値になる
+  jq -L "$here/../pr-comments" -f "$here/summarize-pr.jq" --slurpfile ci "$work/ci.json" --slurpfile usage "$work/usage-all" \
+    --arg owner "${GITHUB_REPOSITORY_OWNER}" <<< "$pr" \
+    | jq --slurpfile before "$work/before" 'if $before[0] then .judged_human_review_needed = $before[0].judged_human_review_needed else . end' > "$OUT/$number.json"
   count=$((count + 1))
 done < "$work/prs"
 

@@ -49,7 +49,11 @@ read_api() { # read_api <パス> <jq の式>
   if out=$(gh api "$1" 2> /dev/null); then jq -cS "$2" <<< "$out"; else echo なし; fi
 }
 send() { # send <メソッド> <パス> [送る JSON]
-  if [ $# -eq 3 ]; then gh api -X "$1" "$2" --input - --silent <<< "$3"; else gh api -X "$1" "$2" --silent; fi
+  local out
+  if [ $# -eq 3 ]; then out=$(gh api -X "$1" "$2" --input - <<< "$3"); else out=$(gh api -X "$1" "$2"); fi && return
+  # gh のエラーは「Validation Failed (HTTP 422)」だけのことがある。App が入っていない、などの理由は返答の errors にある
+  jq -r '.errors[]? | if type == "string" then . else .message // tojson end | "理由: \(.)"' <<< "$out" >&2 2> /dev/null || true
+  return 1
 }
 # 直せなかったら sync_failed を 1 にする
 sync() { # sync <設定の名前> <今の値> <決めた値> <直すコマンド...>

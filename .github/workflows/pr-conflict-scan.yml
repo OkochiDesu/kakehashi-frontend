@@ -6,7 +6,7 @@
 #   見つける処理と、Claude が解消する処理（ai-resolve-conflict.yml）を分け、イベント（repository_dispatch）だけでつなぐ。
 #   どちらかを変えても、イベントの名前と中身が同じなら、もう一方を直さずに済む。
 #
-# 全体の流れ（図と設計の理由は docs/workflows/conflict.md）
+# 全体の流れ（図と設計の理由は .github/docs/conflict.md）
 #
 #   きっかけ: main への push、PR の CI（ci.yml）の開始、または PR の番号を指定した手動の実行
 #     │

@@ -49,7 +49,7 @@ uses: <作者>/<リポジトリの名前>@<40桁のコミット ID> # v4.0.0
 
 設定が決めた内容のままかは、[設定用のスクリプト](new-repository.md#3-スクリプトで設定を作る)で調べられます。Environment と、使ってよい Action も一緒に調べます。
 
-Settings > Rules > Rulesets で設定しています。自動マージの[準備](../workflows/auto-merge.md#準備)をすると、「main の保護」と「人間の承認」の2つに分かれます。
+Settings > Rules > Rulesets で設定しています。自動マージの[準備](../../.github/docs/auto-merge.md#準備)をすると、「main の保護」と「人間の承認」の2つに分かれます。
 
 - PR を通さない変更、強制 push、削除を禁止する
 - マージには、1人の承認、すべての指摘の解決、CI（`ci.yml` の `check` ジョブ）と、人間の作業の検査（`human-tasks.yml` の `human-tasks` ジョブ）の成功が必要

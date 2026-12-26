@@ -1,6 +1,6 @@
 # 評価の記録（record-metrics.yml）
 
-マージされた PR ごとに、AI の作業の評価に使う数字を記録する [record-metrics.yml](../../.github/workflows/record-metrics.yml) の、流れ、数え方、設計の理由です。
+マージされた PR ごとに、AI の作業の評価に使う数字を記録する [record-metrics.yml](../workflows/record-metrics.yml) の、流れ、数え方、設計の理由です。
 
 ```mermaid
 flowchart TD
@@ -22,7 +22,7 @@ flowchart TD
 | `human_questions` | 人間のコメントのうち、ファイルを変えなかったもの |
 | `ai_findings` | AI レビューが、行かファイルに付けた指摘の数 |
 | `first_ci_passed` | PR を作った後の最初の CI が成功したか。やり直した CI は、1回目の結果を使う |
-| `judged_human_review_needed` | [確認が要るかどうかの判定](pr-impact.md)。一度でも確認不要と判定したら `false`、要確認だけなら `true` |
+| `judged_human_review_needed` | [確認が要るかどうかの判定](pr-impact.md)。一度でも `PR_確認不要` が付くか、自動でマージしたら `false`、`PR_確認待ち` だけなら `true` |
 | `fix_pushes` | 自動修正が push した回数 |
 | `ai_questions` | AI が「確認させてください」と返して止まった回数 |
 | `manual_commits` | 人間のコミットと、自動実装の PR を手元の Claude が直したコミットの数 |
@@ -47,7 +47,7 @@ flowchart TD
 | `status` | `ok`、`error`（失敗）、`denied`（許可されなかった）、`unknown`（結果が残っていない） |
 | `started_at`、`ended_at` | 使い始めと終わりの時刻 |
 
-- 名前とコマンドは、ワークフローに書いた一覧にあるものだけを残し、ほかは `other` にします。引数、ファイルの名前と中身、返答は、ここには残しません（次の「やり取りの文章の記録」）。
+- 名前とコマンドは、[usage.jq](../scripts/claude-output/usage.jq) に書いた一覧にあるものだけを残し、ほかは `other` にします。引数、ファイルの名前と中身、返答は、ここには残しません（次の「やり取りの文章の記録」）。
 - Langfuse では、別の Claude が使った道具と返答が、その Claude を呼び出した「Agent: goldfish-review」のような区間の下に並びます。`parent` がない古い記録は、ワークフローの名前の区間に直接並びます。
 - 1回の実行につき、最初の300回までを残します。
 - `tools` がない記録は、この項目を足す前のものです。Langfuse にも、道具の回数を 0 とは送りません。
@@ -69,12 +69,12 @@ Claude とのやり取りを、Langfuse でだけ読めます。GitHub には、
 - 長い文章は途中で切ります。送るデータが 4MB を超えるときは、その PR の文章を外し、まだ超えれば道具の一覧も外して送ります。
 - 送り直しは、30日以内に行います。過ぎると、暗号化した文章が消えています。
 
-暗号化に使う証明書と、開ける鍵の作り方は、[docs/notes/github-actions.md](../notes/github-actions.md#やり取りの文章を開く鍵) にあります。
+暗号化に使う証明書と、開ける鍵の作り方は、[docs/notes/github-actions.md](../../docs/notes/github-actions.md#やり取りの文章を開く鍵) にあります。
 
 ### 比べるときの注意
 
 - `judged_human_review_needed` が `false` で、`human_findings` が1以上の PR は、確認不要という判定が外れたものです。
-- `judged_human_review_needed` が `false` で、`manual_commits` だけが1以上の PR は、「PR_影響小」が付いた後に手直しのコミットがあるときだけ、判定の外れに数えます。`manual_commits` には付く前の手直しも入るので、順番は PR の画面で確かめます。
+- `judged_human_review_needed` が `false` で、`manual_commits` だけが1以上の PR は、「PR_確認不要」が付いた後に手直しのコミットがあるときだけ、判定の外れに数えます。`manual_commits` には付く前の手直しも入るので、順番は PR の画面で確かめます。
 - `auto` と `local` は分けて比べます。手元の PR は会話の中で直してから作るので、指摘が少なく出るためです。
 - 使用量に、手元の Claude の分は入りません。数えられなかった項目は、0 ではなく空（`null`）にします。
 
@@ -82,13 +82,13 @@ Claude とのやり取りを、Langfuse でだけ読めます。GitHub には、
 
 | 決めたこと | 理由 |
 | --- | --- |
-| Claude の動きを直接送らず、後から別のジョブで送る | Langfuse の鍵を、Claude が動くジョブに渡さないため（[infra-0022](../adr/infra-0022-record-tool-usage.md)） |
+| Claude の動きを直接送らず、後から別のジョブで送る | Langfuse の鍵を、Claude が動くジョブに渡さないため（[infra-0022](../../docs/adr/infra-0022-record-tool-usage.md)） |
 | `metrics` ブランチにも残す | Langfuse の無料の範囲で見られるのは30日分のため。使用量の成果物も30日で消える |
 | Langfuse に送れた後で、`metrics` ブランチに残す | 先に残すと記録済みになり、送れなかった PR を次の実行が数えないため |
 | 書き込みと送信のジョブを分ける | リポジトリに書き込む権限と、Langfuse の鍵を、同じジョブに持たせないため |
 | 道具の記録は、Claude が動き終わった後に作り、別のジョブが送る | 鍵を Claude のジョブに渡さずに、細かい動きも見られるようにするため。鍵をログで伏せ字にしても、形を変えて出すことや、外部に直接送ることは防げない |
 | 文章を暗号化して渡す | リポジトリが公開で、成果物は GitHub にログインしていれば誰でも取れるため |
-| マージのたびに数える | AI の動きが想定と違うことに早く気づき、設定や指示を直した効果もすぐに確かめるため（[infra-0022](../adr/infra-0022-record-tool-usage.md)） |
+| マージのたびに数える | AI の動きが想定と違うことに早く気づき、設定や指示を直した効果もすぐに確かめるため（[infra-0022](../../docs/adr/infra-0022-record-tool-usage.md)） |
 | PR のイベントではなく、`main` への push で動かす | PR のイベントで動くワークフローは PR の版を使うので、`main` に限った Environment の鍵を使えないため |
 | 毎日10時にも動かす | マージのときの実行が失敗したときや、検索への反映が遅れたときに、記録していない PR を拾うため |
 
@@ -102,3 +102,5 @@ Actions の「PR - Record metrics」の「Run workflow」を使います。
 | 数え方を変えた後に、記録し直す | 直したい日数 | オン |
 
 数え直しても、`metrics` ブランチの使用量は消えません。記録済みの使用量と、残っている成果物を合わせ、同じものは1回だけ数えます。
+
+`judged_human_review_needed` は、最初に記録した値を残します。ラベルの付け方が変わっても、当時の判定を比べられるようにするためです。

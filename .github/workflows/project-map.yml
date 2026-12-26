@@ -4,7 +4,7 @@
 #   GitHub の設定、CI、ワークフロー、Claude Code、アプリの関係を、初めて見る人が一目で分かるようにする。
 #   人間が図を直す形にすると古くなるので、マージするだけで、いつも最新の地図になるようにする。
 #
-# 全体の流れ（図と設計の理由は .github/workflows/README.md）
+# 全体の流れ（図と設計の理由は .github/docs/project-map.md）
 #
 #   きっかけ: main への push。または手動の実行（GitHub の画面で main の保護を変えたとき）
 #     │
