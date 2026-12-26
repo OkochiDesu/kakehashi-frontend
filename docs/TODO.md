@@ -4,7 +4,7 @@
 
 ## 自動化の取り込み
 
-kakehashi-backend から最後に取り込んだ版は `fd9db60d7fa7e893b20f889a5863b159926950f7`。次に取り込むときの基準にする（[手順](notes/new-repository.md#6-後から直した自動化を取り込む)）。取り込んだら書き換える。
+kakehashi-backend から最後に取り込んだ版は `b82f05f9c221f6699a25b8feea7153c31b958fca`。次に取り込むときの基準にする（[手順](notes/new-repository.md#6-後から直した自動化を取り込む)）。取り込んだら書き換える。
 
 ## 自動化を使い始める
 
