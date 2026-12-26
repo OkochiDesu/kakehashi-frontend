@@ -2,11 +2,33 @@
 
 - 最後に確認した日: 2026-12-21
 
-使っているライブラリの脆弱性の通知、コードの脆弱性の検査、外部からの非公開の報告の窓口を、GitHub の設定の画面で有効にしています。どれも画面だけの設定で、リポジトリのファイルには残りません。設定が戻っていないかは、下の「設定を確かめる」のコマンドで調べます。
+使っているライブラリの脆弱性の通知、コードの脆弱性の検査、外部からの非公開の報告の窓口を、GitHub の設定で有効にしています。設定の値を決めている場所は、設定によって違います。
+
+| 値を決めている場所 | 設定 |
+| --- | --- |
+| [setup-repository.sh](../../.github/scripts/setup-repository/setup-repository.sh) | Dependabot alerts、Dependabot security updates、CodeQL、Private vulnerability reporting、Secret scanning と Push protection、Wikis、Projects |
+| 画面だけ（スクリプトは扱わない） | Dependency graph、Validity checks、Non-provider patterns |
+
+設定が変わっていないかは、「[設定を確かめる](#設定を確かめる)」の方法で調べます。
+
+## 設定を変える
+
+スクリプトが値を決めている設定は、次の順に変えます。
+
+1. `setup-repository.sh` の、決めた値と、直すときに GitHub へ送る内容の両方を直し、PR で確認する
+2. マージした後に、リポジトリの管理者が、スクリプトを `--apply` を付けて実行する（[実行の仕方](new-repository.md#3-スクリプトで設定を作る)）
+
+Dependabot alerts、Dependabot security updates、Private vulnerability reporting を無効にするときは、`sync` の行の決めた値を `true` から `false` に変え、同じ行の `send PUT` を `send DELETE` に変えます。`send PUT` は決めた値に関係なく設定を有効にするので、値だけを変えると、有効のまま「直した」と表示されます。
+
+Dependabot alerts を無効にするときは、`sync` の行の上にある `alerts=なし` も `alerts=false` に変えます。変えないと、無効になった後も「違う」と表示され続けます。
+
+画面だけで変えると、次に誰かが `--apply` を付けて実行したときに、スクリプトで決めた元の値に戻ります。
+
+画面だけの設定は、GitHub の画面で変えます。
 
 ## 有効にしているもの
 
-Settings > Advanced Security（古い画面では Code security）で設定します。
+画面では、Settings > Advanced Security（古い画面では Code security）で見られます。
 
 | 画面の項目 | すること |
 | --- | --- |
@@ -23,7 +45,7 @@ CodeQL の結果は、`main` の保護（ruleset「main の保護」）の必須
 
 ## 無効にしているもの
 
-Settings > General > Features で設定します。
+画面では、Settings > General > Features で見られます。
 
 | 画面の項目 | 無効にした理由 |
 | --- | --- |
@@ -31,6 +53,10 @@ Settings > General > Features で設定します。
 | Projects | 作業は Issue とラベルで管理していて、使っていない |
 
 ## 設定を確かめる
+
+スクリプトが値を決めている設定は、`setup-repository.sh` を `--apply` なしで実行すると、決めた値との違いをまとめて調べられます。設定は変わりません。実行の仕方は、「[3. スクリプトで設定を作る](new-repository.md#3-スクリプトで設定を作る)」にあります。
+
+1つずつ調べるときは、次のコマンドを使います。
 
 ```bash
 R=repos/OkochiDesu/kakehashi-frontend

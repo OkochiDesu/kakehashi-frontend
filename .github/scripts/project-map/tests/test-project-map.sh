@@ -95,6 +95,25 @@ if (cd "$root" && bash "$scripts/build-map.sh" "$real" > "$work/out" 2>&1); then
     "$(map "$real" '[.routes[].steps[].at] as $at | [.nodes[] | select(.region | startswith("wf-")) | .id | select(. as $id | $at | index($id) | not)] | join(",")')"
   check "ワークフローとシェルには、すべて説明がある" "" \
     "$(map "$real" '[.nodes[] | select((.region | startswith("wf-") or . == "scripts") and ((.summary // "") == "")) | .id] | join(",")')"
+  # 地図に載らないファイルに気づけるようにする。失敗したら、collect.jq の「ファイルから作る点」に足すか、載せない理由を確かめて下の一覧に足す
+  # 載せないもの: 試験（部品の説明に出る）、フォルダの目次、ADR（部品の説明に出る）、この地図、精度テストの問題、スキルの付属の文書、道具が作るファイル、画像など
+  skip='/tests/|README\.md$|^docs/adr/|^docs/map/|/cases/|^\.claude/skills/[^/]+/(template\.md|LICENSE|references/)|^\.git(attributes|ignore)$|devcontainer-lock\.json$|^pnpm-lock\.yaml$|^public/'
+  check "Git に登録したファイルは、載せないと決めたもの以外、すべて地図に出る" "" \
+    "$(comm -23 <(cd "$root" && git ls-files | grep -vE "$skip" | LC_ALL=C sort) <(map "$real" '.nodes[].path // empty' | LC_ALL=C sort) | paste -sd,)"
+  # app/ と test/ の下は除く。毎日の改善は、docs/map/extra.json を変えずにテストを足すため
+  check "鍵の置き場所、変数、ビルドの設定にも、すべて説明がある" "" "$(map "$real" '[.nodes[] | select((.id | test("^(app|test)/") | not) and ((.summary // "") == "")) | .id] | join(",")')"
+  check "すべてのワークフローの説明の文書が、ワークフローに結び付く" "" "$(map "$real" '[.nodes[] | select((.id | startswith(".github/docs/")) and .explains == []) | .id] | join(",")')"
+  check "Issue と PR のラベルが、すべて流れのどれかに出る" "" "$(map "$real" '[.routes[].steps[].labels[]?] as $shown | [.labels[] | select(.kind != "") | .name | select(. as $n | $shown | index($n) | not)] | join(",")')"
+  check "すべての流れに、全体の図から進める" "" "$(map "$real" '[.overview | .main[], .loops[] | .route] as $shown | [.routes[].title | select(. as $t | $shown | index($t) | not)] | join(",")')"
+  # 状態のラベルの意味は status.md の表から、移り変わりは図から読む。書き方が変わって読めなくなると、画面から黙って消える
+  check "状態のラベルに、すべて「次に行うこと」と、前の状態がある" "" \
+    "$(map "$real" '[.labels[] | select(.kind != "" and (.name | test("_影響|毎日の改善") | not)) | select(.next == "" or .before == []) | .name] | join(",")')"
+  check "誰の番かを、「次に行うこと」から決める" "human wait wait done" \
+    "$(map "$real" '[("PR_確認待ち", "PR_AIレビュー中", "PR_確認不要", "PR_自動マージ") as $n | .labels[] | select(.name == $n) | .turn] | join(" ")')"
+  check "図の別名を、ラベルの名前に直す" "人間が承認してマージ" "$(map "$real" '.labels[] | select(.name == "PR_確認待ち") | .after[] | select(.name == "PR_人間マージ") | .why')"
+  check "ラベルの名前が書かれている部品を出す" "true" "$(map "$real" '.labels[] | select(.name == "Issue_作成中") | .parts | index(".github/workflows/label-new-issue.yml") != null')"
+  check "Dependabot が付けるラベルは、同じ言葉を別の意味で使う部品と結び付けない" "[] []" \
+    "$(map "$real" '[(.labels[] | select(.name == "dependencies") | .parts), (.nodes[] | select(.id == ".github/actions/setup-toolchain/action.yml") | .labels) | tostring] | join(" ")')"
 else
   cat "$work/out"
   check "このリポジトリの地図を作れる" 0 1
@@ -148,6 +167,17 @@ extra "$undecided" '[]' '[{"id":"slack","region":"github","label":"Slack","summa
 if build doc; then status=0; else status=1; fi
 check "説明の文書（doc）がなければ、失敗して名前を出す" "1 1" "$status $(grep -c 'docs/notes/none.md.*docs/map/extra.json' "$work/out")"
 
+mkdir -p "$mini/.github/docs"
+printf '# 一の説明\n\n流れ。\n' > "$mini/.github/docs/one.md"
+extra "$undecided"
+for name in one.yml none.yml; do
+  printf '| ファイル | ワークフロー | 読むとき |\n| --- | --- | --- |\n| [one.md](one.md) | `one.yml`、`%s` | 調べるとき |\n' "$name" > "$mini/.github/docs/README.md"
+  if build guide; then status=0; else status=1; fi
+  case "$name" in one.yml) expected="0 0" ;; *) expected="1 1" ;; esac
+  check "文書の表に、ないワークフローの名前があるときだけ、失敗して名前と直すファイルを出す: $name" "$expected" "$status $(grep -c 'none.yml.*\.github/docs/README.md' "$work/out")"
+done
+rm -r "$mini/.github/docs"
+
 route() { # route <手順に足す項目>
   jq -nc --argjson add "$1" '[{title: "流れ", steps: [{at: "package.json", text: "組み立てる"} + $add]}]'
 }
@@ -161,10 +191,19 @@ for add in '{}' '{"lane":"human"}' '{"lane":"auto"}' '{"lane":"claude"}'; do
   check "担当（lane）が正しいか、なければ、地図を作る: $add" 0 "$status"
 done
 
+extra "$undecided" '[]' '[]' "$(route '{"labels":["違うラベル"]}')"
+if build label; then status=0; else status=1; fi
+check "流れに書いたラベルが一覧になければ、失敗して名前と直すファイルを出す" "1 1" "$status $(grep -c '違うラベル.*docs/map/extra.json' "$work/out")"
+
+extra "$undecided" '[]' '[]' "$(route '{}')"
+jq '.overview = {main: [{who: "auto", name: "組み立てる", text: "", route: "違う流れ"}], loops: []}' "$mini/docs/map/extra.json" > "$work/extra.json" && cp "$work/extra.json" "$mini/docs/map/extra.json"
+if build overview; then status=0; else status=1; fi
+check "全体の図が、ない流れを指していれば、失敗して題名と直すファイルを出す" "1 1" "$status $(grep -c '違う流れ.*docs/map/extra.json' "$work/out")"
+
 for add in '{"parallel":true}' '{"branch":true}'; do
   extra "$undecided" '[]' '[]' "$(route "$add")"
   if build first; then status=0; else status=1; fi
-  check "前の手順と同じ列に置く手順が、流れの最初にあれば、失敗して題名と直すファイルを出す: $add" "1 1" "$status $(grep -c '「流れ」.*docs/map/extra.json' "$work/out")"
+  check "前の手順と同じ段に置く手順が、流れの最初にあれば、失敗して題名と直すファイルを出す: $add" "1 1" "$status $(grep -c '「流れ」.*docs/map/extra.json' "$work/out")"
 done
 
 if [ "$failures" -gt 0 ]; then

@@ -43,6 +43,13 @@ def token:
   else split("/") | .[-2:] | join("/") end;
 # ほかの名前の一部（gh-ai.sh と require-gh-ai.sh など）には当てはめない。docs/rules/ の文書（rules/ で始まる）を探すときは、.claude/rules/ の名前にも当てはめない
 def mentions($token): contains($token) and test("(^|[^A-Za-z0-9_-])" + (if $token | startswith("rules/") then "(?<!\\.claude/)" else "" end) + ($token | gsub("\\."; "\\.")) + "($|[^A-Za-z0-9_-])");
+# Markdown のリンクと、強調、コードの印を外す
+def plain: gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; .t) | gsub("[`*]"; "");
+# .github/status.md から、ラベルの意味と次に行うこと（3列の表）、移り変わり（図）を読む
+def states:
+  {meanings: ([lines[] | capture("^\\| `(?<name>[^`]+)` \\| (?<meaning>[^|]+) \\| (?<next>[^|]+) \\|$") | {key: .name, value: {meaning: (.meaning | plain), next: (.next | plain)}}] | from_entries),
+   moves: (([lines[] | capture("^ +(?<id>\\w+): (?<label>.+)$") | {key: .id, value: .label}] | from_entries) as $alias
+     | [lines[] | capture("^ +(?<from>\\S+) --> (?<to>\\S+): (?<why>.+)$") | {from: ($alias[.from] // null), to: ($alias[.to] // null), why}])};
 def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
 
 . as $files
@@ -54,6 +61,11 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
 # ADR と、試験の一覧。点にはせず、関係する点の説明に出す
 | [$files[] | select(.path | test("^docs/adr/(infra|impl)-")) | {path, title: (.text | lines[0] | ltrimstr("# ")), id: (.path | base | capture("^(?<i>[a-z]+-[0-9]+)").i), text}] as $adrs
 | [$files[] | select(.path | test("/tests/test-[^/]+\\.sh$")) | .path] as $tests
+| ([$files[] | .labels // empty] | add // []) as $label_list
+| [$label_list[].name] as $labels
+| (($text[".github/status.md"] // "") | states) as $states
+| [($text[".github/docs/README.md"] // "") | lines[] | capture("^\\| \\[(?<file>[^\\]]+)\\]\\([^)]*\\) \\| (?<flows>[^|]+) \\|")
+    | {path: ".github/docs/\(.file)", flows: [.flows | scan("`([^`]+\\.yml)`")[0] | ".github/workflows/\(.)"]}] as $guides
 
 # 1. ファイルから作る点
 | [$files[] | . as $f | .path as $p | ($p | base) as $b
@@ -64,20 +76,20 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
           label: ($b | rtrimstr(".yml")), name: .yaml.name}
      elif $p | test("^\\.github/scripts/[^/]+/[^/]+\\.(sh|jq)$") then {region: "scripts", label: ($b | rtrimstr(".sh")), folder: ($p | split("/")[2])}
      elif $p | test("^\\.github/actions/.+/action\\.yml$") then {region: "scripts", label: ($p | split("/")[-2]), folder: "actions"}
-     elif $p | test("^\\.github/(labels\\.yml|dependabot\\.yml|followup-issue\\.md|pull_request_template\\.md|ISSUE_TEMPLATE/.+\\.yml)$") then {region: "github", group: "テンプレートと定義", label: $b}
+     elif $p | test("^\\.github/(labels\\.yml|actionlint\\.yaml|dependabot\\.yml|followup-issue\\.md|pull_request_template\\.md|ISSUE_TEMPLATE/.+\\.yml)$") then {region: "github", group: "テンプレートと定義", label: $b}
      elif $p == "CLAUDE.md" or $p == ".claude/settings.json" then {region: "claude", group: "ルールと設定", label: $b}
      elif $p | test("^\\.claude/rules/") then {region: "claude", group: "ルールと設定", label: "rules/\($b | rtrimstr(".md"))"}
      elif $p | test("^\\.claude/(hooks|scripts)/[^/]+\\.(sh|awk)$") then {region: "claude", group: "スキル・hook など", label: ($b | rtrimstr(".sh"))}
      elif $p | test("^\\.claude/(agents/.+\\.md|skills/.+/SKILL\\.md)$") then {region: "claude", group: "スキル・hook など", label: ($f.text | markdown.label)}
      elif $p | test("^(\\.devcontainer/(Dockerfile|devcontainer\\.json|.+\\.sh)|\\.githooks/.+|mise\\.toml)$") then {region: "env", label: $b}
-     elif $p | test("^(package\\.json|[a-z]+\\.config\\.(ts|mjs))$") then {region: "app", group: "ビルド", label: $b}
+     elif $p | test("^(package\\.json|tsconfig\\.json|pnpm-workspace\\.yaml|\\.nuxtrc|[a-z]+\\.config\\.(ts|mjs))$") then {region: "app", group: "ビルド", label: $b}
      elif $p | test("^app/.+\\.(vue|ts)$") then
        # 層を決めたら、フォルダの名前で層に分ける
        {region: "app", label: ($p | ltrimstr("app/")),
         group: ([$extra.architecture.layers[] | select(.packages | any(. as $k | $p | contains("/" + $k + "/"))) | .name] | first // "アプリ本体")}
      elif $p | test("^test/.+\\.test\\.ts$") then {region: "app", group: "テスト", label: ($p | ltrimstr("test/"))}
      elif $p | test("^(docs/(rules|notes)|\\.github/docs)/") and $b != "README.md" then {region: "docs", label: ($f.text | markdown.label)}
-     elif $p == "docs/TODO.md" or $p == "SECURITY.md" or $p == "README.md" then {region: "docs", label: ($p | base)}
+     elif $p == "docs/TODO.md" or $p == "SECURITY.md" or $p == "README.md" or $p == ".github/status.md" then {region: "docs", label: (if $p == ".github/status.md" then ($f.text | markdown.label) else $b end)}
      else empty end)
   + {id: $p, path: $p}
   | . as $n
@@ -89,6 +101,10 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
   # そのファイルに触れている ADR と、そのファイルが触れている ADR
   | . + {adrs: [$adrs[] | . as $a | select(($f.text | contains($a.id)) or ($b != "README.md" and ($a.text | contains($b)))) | {path, title}]}
   | . + {tests: (if .folder then [$tests[] | select(startswith(".github/scripts/\($n.folder)/"))] else [] end)}
+  # 説明の文書。.github/docs/README.md の表で、ワークフローと結び付ける
+  | . + {guides: [$guides[] | select(.flows | index($p)) | .path], explains: ([$guides[] | select(.path == $p) | .flows[]])}
+  # 名前が書かれているラベル。Dependabot が付ける dependencies などは、別の意味でも使う言葉なので探さない
+  | . + {labels: (if $f.yaml or .region == "scripts" then ([$f.text | lines[] | select(comment_line | not)] | join("\n")) as $body | [$labels[] | select(test("^(Issue|PR)_")) | select(. as $l | $body | contains($l))] else [] end)}
   | . + {facts: []}
   | if $f.yaml then
       .facts = [
@@ -188,20 +204,36 @@ def comment_line: test("^\\s*(#|//|/?\\*|<!--)");
 # 4. 手書きの部分が、実際のファイルと食い違っていないかを確かめる
 | ([$edges[] | .from, .to] + [$extra.routes[].steps[].at] | unique - $ids) as $unknown
 | (($extra.summaries | keys) + [$nodes[].doc // empty | select(. != "")] | unique - ($files | map(.path))) as $stale
+# 文書の表にないワークフローの名前があると、画面で文書の説明が途中で止まる
+| ([$guides[] | .path, .flows[]] | unique - $ids) as $wrong_guides
+| if $wrong_guides != [] then error("文書の表に、地図にない名前があります: \($wrong_guides | join("、"))。.github/docs/README.md を直してください") else . end
 # 画面にない区画の点は、カードを置けない。区画を増やすときは、docs/map/index.html の regions も直す
 | [$nodes[] | select(.region | IN("wf-ai", "wf-check", "wf-state", "github", "scripts", "claude", "env", "docs", "app") | not) | .id] as $homeless
 | if $homeless != [] then error("区画（region）の名前が違います: \($homeless | join("、"))。docs/map/extra.json を直してください") else . end
-# 図は3つの段しか持たない。段を増やすときは、docs/map/index.html の lanes も直す
+# 図は3つの列しか持たない。列を増やすときは、docs/map/index.html の lanes も直す
 | [$extra.routes[].steps[] | select(has("lane") and (.lane | IN("human", "auto", "claude") | not)) | .lane | tostring] as $wrong_lanes
 | if $wrong_lanes != [] then error("担当（lane）に書けるのは human、auto、claude だけです: 「\($wrong_lanes | join("、"))」。docs/map/extra.json を直してください") else . end
 | if ($unknown + $stale) != [] then
     error("地図にないものを指しています: \($unknown + $stale | join("、"))。名前を変えたか消したときは、docs/map/extra.json を直してください")
   else . end
-# parallel と branch の手順は、前の手順と同じ列に置く。前の手順がなければ、置く列がない
+# parallel と branch の手順は、前の手順と同じ段に置く。前の手順がなければ、置く段がない
 | [$extra.routes[] | select(.steps[0] | .parallel or .branch) | .title] as $no_column
 | if $no_column != [] then error("流れの最初の手順には、parallel と branch を書けません: 「\($no_column | join("、"))」。docs/map/extra.json を直してください") else . end
+# 流れの手順に書いたラベルは、ラベルの一覧にあるものだけにする
+| ([$extra.routes[].steps[].labels[]?] | unique - $labels) as $wrong_labels
+| if $wrong_labels != [] then error("ラベルの一覧にない名前です: \($wrong_labels | join("、"))。docs/map/extra.json を直してください") else . end
+| ([$extra.overview // {} | .main[]?, .loops[]? | .route] | unique - [$extra.routes[].title]) as $wrong_routes
+| if $wrong_routes != [] then error("流れの題名にない名前です: 「\($wrong_routes | join("、"))」。docs/map/extra.json の overview を直してください") else . end
 
 | {repo: $repo, commit: $commit, date: $date, nodes: $nodes,
    # 同じ2点の間の矢印は1本にまとめ、ラベルを並べる
    edges: ($edges | group_by([.from, .to]) | map({from: .[0].from, to: .[0].to, label: (map(.label) | map(select(. != "" and . != null)) | unique | join("、"))})),
-   layers: [$extra.architecture.layers[].name], routes: $extra.routes}
+   layers: [$extra.architecture.layers[].name], routes: $extra.routes, overview: ($extra.overview // {main: [], loops: []}),
+   labels: [$label_list[] | . as $l | ($states.meanings[$l.name] // {}) as $m
+     | {name, color, description, meaning: ($m.meaning // $l.description), next: ($m.next // ""),
+        kind: ($l.name | if startswith("Issue_") then "Issue" elif startswith("PR_") then "PR" else "" end),
+        # 誰の番か。「次に行うこと」と意味の書き出しから決める
+        turn: (if $m.next == null then "" elif $m.meaning | endswith("マージした") then "done" elif $m.next | test("^(待つ|[^。]*、待つ。)") then "wait" else "human" end),
+        before: [$states.moves[] | select(.to == $l.name) | {name: (.from // ""), why}],
+        after: [$states.moves[] | select(.from == $l.name) | {name: (.to // ""), why}],
+        parts: [$file_nodes[] | select(.labels | index($l.name)) | .id]}]}
