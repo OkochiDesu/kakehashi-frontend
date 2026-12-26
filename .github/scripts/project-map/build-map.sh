@@ -8,11 +8,11 @@
 # 全体の流れ
 #
 #   きっかけ: project-map.yml の build ジョブ、試験、または手元での実行
-#     1. 地図に載せるファイルを読み、ワークフローは YAML も読み取る
+#     1. 地図に載せるファイルを読み、ワークフローとラベルの一覧は YAML も読み取る
 #     2. main の保護の設定を GitHub から読む。読めなければ、その内容だけを省く
 #     3. 点と矢印を作る                    … collect.jq
 #     4. docs/map/index.html に埋め込み、出力先に書く
-#   結果: 出力先に index.html ができる。手書きの部分（docs/map/extra.json）が、ないファイルを指していれば、終了コード 1 にする
+#   結果: 出力先に index.html ができる。手書きの部分（docs/map/extra.json と、.github/docs/README.md の表）が、ないファイルを指していれば、終了コード 1 にする
 #
 # 使い方: bash .github/scripts/project-map/build-map.sh <出力先のフォルダ>
 #           手元では mise x yq@latest -- bash .github/scripts/project-map/build-map.sh build/map
@@ -30,15 +30,18 @@ yq --version > /dev/null 2>&1 || { echo "yq が動きません。mise x yq@lates
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-git ls-files -- .github .claude .devcontainer .githooks docs app test package.json "*.config.ts" "*.config.mjs" mise.toml CLAUDE.md README.md SECURITY.md \
+git ls-files -- .github .claude .devcontainer .githooks docs app test package.json tsconfig.json pnpm-workspace.yaml .nuxtrc "*.config.ts" "*.config.mjs" mise.toml CLAUDE.md README.md SECURITY.md \
   | while IFS= read -r path; do
       # 消した後、まだ commit していないファイルは飛ばす
       [ -f "$path" ] || continue
       case "$path" in
+        .github/labels.yml)
+          yq -o=json '.' "$path" > "$work/yaml.json"
+          jq -n --arg path "$path" --rawfile text "$path" --slurpfile yaml "$work/yaml.json" '{path: $path, text: $text, labels: $yaml[0]}' ;;
         .github/workflows/*.yml)
           yq -o=json '.' "$path" > "$work/yaml.json"
           jq -n --arg path "$path" --rawfile text "$path" --slurpfile yaml "$work/yaml.json" '{path: $path, text: $text, yaml: $yaml[0]}' ;;
-        *.md | *.yml | *.yaml | *.json | *.sh | *.jq | *.awk | *.vue | *.ts | *.mjs | *.toml | .githooks/* | */Dockerfile)
+        *.md | *.yml | *.yaml | *.json | *.sh | *.jq | *.awk | *.vue | *.ts | *.mjs | *.toml | .nuxtrc | .githooks/* | */Dockerfile)
           jq -n --arg path "$path" --rawfile text "$path" '{path: $path, text: $text}' ;;
       esac
     done | jq -s . > "$work/files.json"

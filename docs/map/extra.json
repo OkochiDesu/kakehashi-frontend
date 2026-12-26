@@ -54,6 +54,9 @@
     "nuxt.config.ts": "Nuxt の設定。使う拡張機能と、ページの題名など。",
     "eslint.config.mjs": "書き方の検査（ESLint）の設定。",
     "vitest.config.ts": "テスト（Vitest）の設定。",
+    "tsconfig.json": "型の検査（TypeScript）の設定。Nuxt が作った設定を読み込む。",
+    "pnpm-workspace.yaml": "ライブラリを入れるときの設定。動かしてよいスクリプトと、脆弱性のある古い版の置き換えを決める。",
+    ".nuxtrc": "Nuxt の道具が、追加した拡張機能の版を記録するファイル。",
     "package.json": "使うライブラリと、開発のコマンド。mise run build で、書き方と型の検査、テスト、ビルドをまとめて行う。"
   },
   "edges": [
@@ -78,31 +81,46 @@
     { "from": "codeql", "to": "app/app.vue", "label": "調べる" },
     { "from": "codeql", "to": ".github/workflows/codeql-issues.yml", "label": "アラート" }
   ],
+  "overview": {
+    "main": [
+      { "who": "human", "name": "依頼する", "text": "Issue を書き、「Issue_Workflows実行依頼」を付ける。", "route": "Issue から PR ができるまで" },
+      { "who": "claude", "name": "実装する", "text": "コードとテストを書き、別の Claude が見直してから、PR になる。", "route": "Issue から PR ができるまで" },
+      { "who": "auto", "name": "検査とレビュー", "text": "CI がビルドとテストを行い、通ったら AI がレビューする。", "route": "PR ができてからマージまで" },
+      { "who": "human", "name": "確認してマージ", "text": "「PR_確認待ち」の PR を見て、承認するか、指摘する。影響の小さい PR は自動。", "route": "PR ができてからマージまで" },
+      { "who": "auto", "name": "記録と片付け", "text": "ラベルを整え、数字を記録し、この地図を作り直す。", "route": "マージした後" }
+    ],
+    "loops": [
+      { "who": "claude", "name": "指摘か CI の失敗があったとき", "text": "Claude が直して push し、検査からやり直す。", "route": "レビューの指摘を直すまで" },
+      { "who": "claude", "name": "main と競合したとき", "text": "Claude が両方の変更を残して直す。任せられない PR は、ラベルで知らせる。", "route": "main と競合したとき" },
+      { "who": "auto", "name": "毎日、決まった時刻に", "text": "改善を1つ選んで Issue を作り、失敗や脆弱性も知らせる。", "route": "毎日の自動処理" }
+    ]
+  },
   "routes": [
     {
       "title": "Issue から PR ができるまで",
       "steps": [
         { "at": "owner", "text": "Issue を登録する。" },
-        { "at": ".github/workflows/label-new-issue.yml", "text": "「Issue_作成中」ラベルを付ける。" },
-        { "at": "owner", "text": "内容を書き終えたら、「Issue_Workflows実行依頼」ラベルを付ける。" },
-        { "at": ".github/workflows/ai-implement.yml", "text": "自動実装が始まる。毎日の改善で作った Issue は、ここから始まる。" },
+        { "at": ".github/workflows/label-new-issue.yml", "labels": ["Issue_作成中"], "text": "書いている途中の目印を付ける。" },
+        { "at": "owner", "labels": ["Issue_Workflows実行依頼"], "text": "内容を書き終えたら、実行を頼むラベルを付ける。" },
+        { "at": ".github/workflows/ai-implement.yml", "labels": ["Issue_Workflows実行中"], "text": "自動実装が始まる。毎日の改善で作った Issue は、ここから始まる。" },
         { "at": ".github/scripts/ai-implement/confirm-start.sh", "text": "ラベルの付け間違いでないかを確認する。" },
         { "at": "claude-actions", "text": "Claude が、コードとテストを書く。" },
         { "at": ".claude/agents/goldfish-review.md", "text": "実装の経緯を知らない別の Claude が、変更をレビューする。" },
-        { "at": ".github/scripts/ai-implement/create-pr.sh", "text": "変更を検査し、kakehashi-ai の名前で PR を作る。" },
-        { "at": ".github/scripts/ai-implement/create-followup-issues.sh", "text": "Claude が判断できなかったことがあれば、確認用の Issue を作る。" }
+        { "at": ".github/scripts/ai-implement/create-pr.sh", "labels": ["Issue_PR作成済み"], "text": "変更を検査し、kakehashi-ai の名前で PR を作る。" },
+        { "at": ".github/scripts/ai-implement/create-followup-issues.sh", "labels": ["Issue_確認待ち"], "text": "Claude が判断できなかったことがあれば、確認用の Issue を作る。" },
+        { "at": ".github/scripts/ai-implement/set-status.sh", "labels": ["Issue_引き継ぎ済み"], "text": "ファイルを変えず、続きをすべて別の Issue にしたときは、元の Issue を閉じる。" }
       ]
     },
     {
       "title": "PR ができてからマージまで",
       "steps": [
         { "at": "event:pull_request", "text": "PR ができるか、push される。" },
-        { "at": ".github/workflows/ci.yml", "text": "書き方、スクリプト、文書を検査し、アプリのビルドとテストを動かす。失敗すると、AI が作った PR では、自動修正が直すか、「PR_AI対応不可」ラベルで知らせる。" },
+        { "at": ".github/workflows/ci.yml", "labels": ["PR_AI対応不可"], "text": "書き方、スクリプト、文書を検査し、アプリのビルドとテストを動かす。失敗すると、AI が作った PR では、自動修正が直すか、ラベルで知らせる。" },
         { "at": ".github/workflows/human-tasks.yml", "branch": true, "text": "PR の本文の「マージ前に人間がすること」が終わっているかを調べる。残っていると、マージできない。" },
         { "at": ".github/workflows/toolchain-check.yml", "branch": true, "text": "開発環境の定義を変える PR だけ、GitHub Actions と開発用コンテナの両方で動くかを調べる。" },
-        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "text": "CI が成功すると、Claude がレビューする（1つの PR で2回まで）。自動実装が作った PR も、最初の版から見る。" },
-        { "at": ".github/workflows/pr-ready.yml", "text": "指摘への対応が終わると、「PR_確認待ち」（人間が見る）か「PR_確認不要」（自動マージの対象）のどちらかを付ける。影響レベルのラベルも付ける。" },
-        { "at": ".github/scripts/pr-impact/merge-small-prs.sh", "text": "影響の小さい PR なら、人間の承認なしでマージして終わる。自動でマージした PR が取り消されていれば、マージしない。" },
+        { "at": ".github/workflows/ai-review.yml", "lane": "claude", "labels": ["PR_AIレビュー中"], "text": "CI が成功すると、Claude がレビューする（1つの PR で2回まで）。自動実装が作った PR も、最初の版から見る。" },
+        { "at": ".github/workflows/pr-ready.yml", "labels": ["PR_確認待ち", "PR_確認不要", "PR_影響小", "PR_影響中", "PR_影響大"], "text": "指摘への対応が終わると、人間が見る PR か、自動マージの対象かを、ラベルで分ける。影響レベルも付ける。" },
+        { "at": ".github/scripts/pr-impact/merge-small-prs.sh", "labels": ["PR_自動マージ"], "text": "影響の小さい PR なら、人間の承認なしでマージして終わる。自動でマージした PR が取り消されていれば、マージしない。" },
         { "at": "owner", "text": "差分を確認し、承認する。直してほしいことがあれば、指摘を書く。" },
         { "at": "main-rule", "text": "検査の成功と承認がそろうと、人間がマージできる。" }
       ]
@@ -113,7 +131,7 @@
         { "at": "owner", "text": "PR の行にコメントを書き、レビューを送信する。" },
         { "at": ".github/workflows/ai-review.yml", "lane": "claude", "parallel": true, "text": "AI レビューで、PR に指摘を書く。" },
         { "at": ".github/workflows/review-submitted.yml", "text": "送信されたことを、自動修正に知らせる。" },
-        { "at": ".github/workflows/ai-fix.yml", "text": "自動修正が始まる。PR の会話欄に人間がコメントしたときと、CI が失敗したときは、ここから始まる。" },
+        { "at": ".github/workflows/ai-fix.yml", "labels": ["PR_AI修正中"], "text": "自動修正が始まる。PR の会話欄に人間がコメントしたときと、CI が失敗したときは、ここから始まる。" },
         { "at": ".github/scripts/ai-fix/select-findings.sh", "text": "返信していない指摘を集め、Claude に任せてよい PR かを確認する。任せない PR には、理由を書く。" },
         { "at": "claude-actions", "text": "Claude が直し、返信の文を書く。別の Claude が、変更を1回確認する。" },
         { "at": ".github/scripts/ai-fix/apply-fix.sh", "text": "push して、1件ずつ返信する。push すると、CI からやり直す。" }
@@ -124,10 +142,10 @@
       "steps": [
         { "at": "event:push", "text": "ほかの PR がマージされ、main が進む。" },
         { "at": ".github/workflows/pr-conflict-scan.yml", "text": "開いている PR の競合を探す。PR に push したときにも探す。" },
-        { "at": ".github/scripts/pr-conflict-scan/scan-conflicts.sh", "text": "AI に任せる PR を選ぶ。任せない PR には「PR_競合あり」を付ける。" },
-        { "at": ".github/workflows/ai-resolve-conflict.yml", "text": "選ばれた PR で、競合の解消を始める。" },
+        { "at": ".github/scripts/pr-conflict-scan/scan-conflicts.sh", "labels": ["PR_競合あり"], "text": "AI に任せる PR を選ぶ。任せない PR には、ラベルを付けて理由を書く。" },
+        { "at": ".github/workflows/ai-resolve-conflict.yml", "labels": ["PR_AI修正中"], "text": "選ばれた PR で、競合の解消を始める。" },
         { "at": "claude-actions", "text": "Claude が、両方の変更を残すように直す。" },
-        { "at": ".github/scripts/ai-resolve-conflict/apply-merge.sh", "text": "main を取り込むコミットを push する。解消できなければ「PR_競合あり」を付ける。" }
+        { "at": ".github/scripts/ai-resolve-conflict/apply-merge.sh", "text": "main を取り込むコミットを push する。解消できなければ、ラベルで知らせる。" }
       ]
     },
     {
@@ -136,6 +154,7 @@
         { "at": "owner", "text": "PR をマージする。" },
         { "at": "event:push", "text": "main が進み、次のワークフローが同時に動く。" },
         { "at": ".github/workflows/record-metrics.yml", "text": "PR の指摘の数、使用量、Claude とのやり取りを、Langfuse に送る。" },
+        { "at": ".github/scripts/pr-impact/label-closed-prs.sh", "branch": true, "labels": ["PR_人間マージ"], "text": "PR から確認中のラベルを外し、影響レベルと、誰がマージしたかを残す。" },
         { "at": ".github/workflows/pr-conflict-scan.yml", "branch": true, "text": "ほかの開いている PR が、main と競合していないかを調べる。続きは「main と競合したとき」。" },
         { "at": ".github/workflows/project-map.yml", "branch": true, "text": "この地図を作り直して公開する。" },
         { "at": "codeql", "branch": true, "text": "コードの脆弱性を調べる。" },
@@ -147,7 +166,7 @@
       "title": "毎日の自動処理",
       "steps": [
         { "at": "event:schedule", "text": "決まった時刻（日本時間）に、次のワークフローが動く。" },
-        { "at": ".github/workflows/daily-improve.yml", "text": "6時: Claude が、文書かテストの直すところを1つ選び、Issue を作る。" },
+        { "at": ".github/workflows/daily-improve.yml", "labels": ["Issue_毎日の改善"], "text": "6時: Claude が、文書かテストの直すところを1つ選び、Issue を作る。" },
         { "at": ".github/workflows/dependency-cache.yml", "branch": true, "text": "5時30分: ライブラリのキャッシュがなければ、保存し直す。" },
         { "at": ".github/workflows/report-failures.yml", "branch": true, "text": "9時: main で失敗したワークフローがあれば、Issue を作る。" },
         { "at": ".github/workflows/codeql-issues.yml", "branch": true, "text": "9時30分: 見つかった脆弱性の Issue を作る。直っていれば、Issue を閉じる。" },

@@ -5,80 +5,144 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>kakehashi-frontend の地図</title>
+<title>構成の地図</title>
 <style>
 /* 色は、担当（人間、自動処理、Claude）と、選んだ部品のつながり（黄）だけに使う */
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#ffffff, #161b26);
-  --ink: light-dark(#1b2333, #e8ebf2);
-  --soft: light-dark(#59637a, #a5aec2);
-  --line: light-dark(#d5dae4, #38415a);
-  --panel: light-dark(#f1f3f8, #202738);
-  --human: light-dark(#c2341b, #ff9079);
+  --ground: light-dark(#ffffff, #14182a);
+  --ink: light-dark(#17203a, #e8ebf5);
+  --soft: light-dark(#56607a, #a7b0c8);
+  --line: light-dark(#d3d8e4, #39425f);
+  --panel: light-dark(#f2f3f7, #1e2439);
+  --human: light-dark(#bf3218, #ff917a);
   --auto: light-dark(#46566f, #b3c0d6);
   --claude: light-dark(#2446a8, #9db6ff);
-  --human-lane: light-dark(#fde9e4, #3a211f);
-  --auto-lane: light-dark(#edf0f5, #222a3a);
-  --claude-lane: light-dark(#e3eafc, #1d2a50);
+  --human-lane: light-dark(#fdeae5, #35211f);
+  --auto-lane: light-dark(#eceff4, #222a3c);
+  --claude-lane: light-dark(#e5ebfc, #1d2a50);
   --mark: light-dark(#ffe07a, #6d5710);
+  --side: max(16px, min(4vw, 48px));
 }
 * { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: var(--ground); color: var(--ink); overflow-wrap: anywhere;
+html { scroll-padding-top: 76px; }
+body { margin: 0; background: var(--ground); color: var(--ink); overflow-wrap: anywhere; line-break: strict;
   font: 16px/1.65 "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; text-align: left; }
 :focus-visible { outline: 3px solid var(--claude); outline-offset: 2px; }
 h1, h2, h3, h4, p, ol, ul, dl, dd { margin: 0; }
 ol, ul { padding: 0; list-style: none; }
-header, main > section { max-width: 1400px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); }
-header { padding-top: 36px; }
-h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+h1 { font-size: clamp(27px, 3.6vw, 44px); line-height: 1.25; }
 h2 { font-size: 24px; line-height: 1.35; }
-.lead { margin-top: 10px; max-width: 46em; }
-.lead a { color: var(--claude); }
-
-/* 仕事の流れ */
-#flow { padding-top: 28px; }
-#routes { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid var(--line); }
-#routes button { min-height: 44px; padding: 6px 0; border: 0; border-bottom: 4px solid transparent; background: none; color: var(--soft); }
-#routes button:hover { color: var(--ink); }
-#routes button[aria-pressed=true] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
-#lanes { position: relative; display: grid; grid-template: none / 112px repeat(var(--n), minmax(0, 1fr)); margin-top: 20px; }
-#lanes svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lane { grid-column: 1 / -1; min-height: 116px; padding: 16px; border-bottom: 4px solid var(--ground); background: var(--tint); color: var(--who); font-weight: 700; line-height: 1.4; }
-.lane span { display: block; width: 84px; }
-#steps { display: contents; }
-.step { position: relative; align-self: center; margin: 18px 10px; padding: 10px 12px; border: 2px solid var(--who); border-radius: 6px; background: var(--ground); font-size: 14px; line-height: 1.55; }
-.step.stack { margin-block: 7px; }
-.step .who { display: none; }
-.step button { display: block; margin-top: 4px; padding: 2px 0; border: 0; background: none; color: var(--who); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+h1, h2, h3, b { word-break: auto-phrase; }
+.page h1 { font-size: clamp(25px, 2.6vw, 32px); }
+.page { max-width: 1240px; margin: 0 auto; padding: 32px var(--side) 64px; }
+.page > p { color: var(--soft); max-width: 46em; }
+[hidden] { display: none !important; }
 .human { --who: var(--human); --tint: var(--human-lane); }
 .auto { --who: var(--auto); --tint: var(--auto-lane); }
 .claude { --who: var(--claude); --tint: var(--claude-lane); }
+.link { padding: 0; border: 0; background: none; color: var(--claude); text-decoration: underline; text-underline-offset: 3px; }
+
+/* 上の帯。どの画面からでも、画面の切り替えと検索ができる */
+#bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; padding: 0 var(--side); border-bottom: 1px solid var(--line); background: var(--ground); }
+#repo { font-weight: 700; }
+#tabs { display: flex; gap: 20px; }
+#tabs button { min-height: 56px; padding: 4px 0 0; border: 0; border-bottom: 4px solid transparent; background: none; color: var(--soft); white-space: nowrap; }
+#tabs button:hover { color: var(--ink); }
+#tabs button[aria-current=page] { border-color: var(--human); color: var(--ink); font-weight: 700; }
+#search { position: relative; flex: 1 1 220px; max-width: 380px; margin-left: auto; }
+#find { width: 100%; min-height: 44px; padding: 6px 14px; border: 1.5px solid var(--soft); border-radius: 6px; background: var(--ground); }
+#found { position: absolute; right: 0; top: 48px; width: min(480px, calc(100vw - 32px)); max-height: 70vh; padding: 8px; overflow-y: auto; border: 1px solid var(--soft); border-radius: 8px; background: var(--ground); box-shadow: 0 8px 28px #0004; }
+#found h3 { padding: 8px 10px 2px; color: var(--soft); font-size: 13px; font-weight: 400; }
+#found button { display: block; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 5px; background: none; line-height: 1.45; }
+#found button:is(:hover, :focus-visible) { background: var(--mark); }
+#found small { display: block; color: var(--soft); font-size: 13px; }
+#found p { padding: 10px; }
+
+/* 全体。橋の両岸に人間、橋の上に自動の作業を置く */
+#hero { background: #14224a; color: #fff; }
+#hero > div { max-width: 1240px; margin: 0 auto; padding: 36px var(--side) 40px; }
+#hero h1 + p { margin-top: 8px; color: #cdd6ee; }
+#bridge { display: block; width: 100%; height: 190px; margin-top: 4px; }
+#main { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.station { display: flex; flex-direction: column; padding: 14px 16px 16px; border: 0; border-top: 6px solid var(--c); border-radius: 0 0 8px 8px; background: #fff; color: #17203a; }
+.station.human { --c: #e8472a; } .station.claude { --c: #7d9bff; } .station.auto { --c: #a9b6cc; }
+.station:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.station:focus-visible { outline-color: #ffe07a; }
+.station small { display: block; color: #56607a; font-size: 13px; }
+.station.human small { color: #bf3218; font-weight: 700; }
+.station b { display: block; font-size: 18px; line-height: 1.4; }
+.station span { display: block; margin-top: 6px; font-size: 14px; line-height: 1.6; }
+.page h2 + p { margin-top: 4px; }
+.page section + section { margin-top: 52px; }
+.rows { margin-top: 14px; border-top: 1px solid var(--line); }
+.rows > li { border-bottom: 1px solid var(--line); }
+.loop { display: grid; grid-template-columns: 15em minmax(0, 1fr) auto; gap: 4px 20px; align-items: baseline; padding: 14px 0; }
+.dot::before, .chip::before { content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .5em; border-radius: 50%; background: var(--dot, var(--who)); }
+.chip::before { box-shadow: 0 0 0 1px var(--soft); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 44px; }
+#all-labels { min-height: 44px; }
+.two h3 { margin-top: 18px; font-size: 16px; }
+.todo { display: grid; grid-template-columns: 12.5em minmax(0, 1fr); gap: 2px 16px; padding: 12px 0; font-size: 15px; }
+.chip { align-self: start; padding: 0; border: 0; background: none; font-weight: 700; line-height: 1.5; text-align: left; }
+button.chip:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 仕事の流れ。上から下へ進み、横の3列が担当 */
+#routes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+#routes button { min-height: 44px; padding: 6px 16px; border: 1.5px solid var(--line); border-radius: 22px; background: none; }
+#routes button:hover { border-color: var(--ink); }
+#routes button[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: var(--ground); font-weight: 700; }
+#lanes { position: relative; display: grid; grid-template-columns: repeat(var(--used), minmax(0, 1fr)); column-gap: 10px; margin-top: 24px; }
+#lanes > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lane { grid-row: 1 / span var(--rows); border-radius: 8px; background: var(--tint); }
+.lane h2 { padding: 12px 20px; color: var(--who); font-size: 17px; }
+#steps { display: contents; }
+.cell { position: relative; display: grid; gap: 16px; align-content: center; margin: 20px; }
+.cell.many { margin-inline: 44px 32px; }
+.step { position: relative; padding: 12px 16px 14px; border: 2px solid var(--who); border-radius: 8px; background: var(--ground); font-size: 15px; line-height: 1.6; }
+.step .who { display: none; }
+.step em { display: block; color: var(--soft); font-size: 13px; font-style: normal; }
+.step .link { margin-top: 6px; color: var(--who); font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 13px; }
+
+/* ラベル */
+.state { display: grid; grid-template-columns: 14.5em minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 24px; padding: 14px 0; }
+.state:target, .state.me { background: linear-gradient(90deg, var(--mark), transparent 40%); }
+.state .meaning { color: var(--soft); font-size: 15px; }
+.state details { grid-column: 2; font-size: 14px; }
+/* 説明が長くても、「前後の状態」が次にすることのすぐ下に来るようにする */
+@media (min-width: 1001px) { .state { grid-template-rows: auto 1fr; } .state .next + .meaning { grid-area: 1 / 3 / span 2; } }
+#labels { margin-top: 28px; }
+.moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; padding: 4px 0 8px; }
+.moves h4 { margin-top: 6px; color: var(--soft); font-size: 13px; font-weight: 400; }
+.moves li { padding: 3px 0; }
+.group { margin-top: 26px; }
+.group > h3 { font-size: 17px; }
+summary { min-height: 32px; cursor: pointer; }
 
 /* 部品の一覧（左）と、選んだ部品のつながり（右） */
-#parts { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 0 36px; align-items: start; padding-top: 56px; padding-bottom: 64px; }
-.top { grid-column: 1 / -1; margin-bottom: 20px; }
-.top p { color: var(--soft); font-size: 15px; }
-#side { position: sticky; top: 0; display: flex; flex-direction: column; max-height: 100vh; padding: 12px 0; }
-#find { width: 100%; min-height: 46px; padding: 6px 14px; border: 2px solid var(--soft); border-radius: 6px; background: var(--ground); }
-#index { margin-top: 12px; padding-right: 8px; overflow-y: auto; }
-.region { margin-bottom: 26px; }
-.region h3 { padding-bottom: 4px; border-bottom: 2px solid var(--ink); font-size: 16px; line-height: 1.4; }
-.region h4 { margin-top: 10px; color: var(--soft); font-size: 13px; font-weight: 400; }
-.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; width: 100%; padding: 4px 8px; margin: 1px 0; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.45; }
+#parts { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 0 32px; align-items: start; max-width: 1400px; padding-top: 20px; }
+#index { position: sticky; top: 76px; max-height: calc(100vh - 92px); padding-right: 8px; overflow-y: auto; }
+#index details { border-bottom: 1px solid var(--line); }
+#index summary { min-height: 44px; padding: 9px 0; font-weight: 700; font-size: 15px; }
+#index summary i { color: var(--soft); font-style: normal; font-weight: 400; }
+#index h4 { margin-top: 8px; color: var(--soft); font-size: 13px; font-weight: 400; }
+#index ul { padding-bottom: 6px; }
+.part { width: 100%; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.45; }
 .part:hover { background: var(--panel); }
 .part.near { background: var(--mark); }
 .part.me { background: var(--ink); color: var(--ground); }
-.part small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
-.part i { color: var(--soft); font-size: 13px; font-style: normal; font-variant-numeric: tabular-nums; }
-.part.me :is(small, i) { color: inherit; }
 #panel { padding: 24px; border-radius: 8px; background: var(--panel); font-size: 15px; }
-#panel h2:focus { outline: none; }
+#panel h1 { font-size: 24px; } #panel :is(h1, h2):focus { outline: none; }
 #panel h3 { margin: 28px 0 6px; font-size: 16px; }
 #panel p + p { margin-top: 8px; }
 #panel a { color: var(--claude); }
+.regions { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 28px; margin-top: 18px; }
+.regions button { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 14px 0; border: 0; border-top: 1px solid var(--line); background: none; }
+.regions b { display: block; } .regions button:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.regions span { color: var(--soft); font-size: 14px; }
 .path, .note { font-size: 13px; }
 .note { color: var(--soft); }
 #panel dl { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 4px 10px; margin-top: 14px; font-size: 14px; }
@@ -92,12 +156,12 @@ dt { color: var(--soft); }
 #deps path.direct { stroke: var(--ink); stroke-width: 2.5; opacity: 1; }
 #deps.look path { opacity: .12; }
 #deps.look path.on { stroke: var(--ink); stroke-width: 3; opacity: 1; }
-.col { position: relative; flex: 1 1 0; min-width: 102px; display: flex; flex-direction: column; gap: 8px; }
+.col { position: relative; flex: 1 1 0; min-width: 118px; display: flex; flex-direction: column; gap: 8px; }
 .col h4 { color: var(--soft); font-size: 13px; line-height: 1.4; }
 .col div { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
 .box { width: 100%; padding: 6px 10px; border: 1.5px solid var(--soft); border-radius: 6px; background: var(--ground); font-size: 14px; line-height: 1.4; }
 .box:hover { background: var(--mark); }
-.box small { display: block; color: var(--soft); font-size: 12px; }
+.box small { display: block; color: var(--soft); font-size: 13px; }
 .box.near { border: 3px solid var(--ink); padding: 4.5px 8.5px; }
 .box.me { border-color: var(--ink); background: var(--ink); color: var(--ground); font-weight: 700; }
 
@@ -106,59 +170,89 @@ dt { color: var(--soft); }
 .uses button { padding: 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .uses span { margin-left: 10px; color: var(--soft); font-size: 13px; }
 .code { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; }
-.code code { color: var(--soft); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-summary { min-height: 32px; cursor: pointer; }
+.code code { color: var(--soft); font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .steps div { font-size: 14px; line-height: 1.6; }
 .steps .job { margin-top: 10px; font-weight: 700; }
-#close { display: none; }
+#back { display: none; }
 footer { padding: 20px 16px 40px; color: var(--soft); font-size: 13px; text-align: center; }
 
-/* 横に並べると字が詰まる幅では、流れを縦に並べる */
-@media (max-width: 1080px) {
-  #lanes { display: block; } #lanes svg, .lane { display: none; }
-  .step { margin: 0 0 18px; padding: 12px 14px; border-width: 0 0 0 6px; border-radius: 0; background: var(--tint); font-size: 15px; }
-  .step:not(:last-child)::after { content: ""; position: absolute; left: 20px; bottom: -14px; border: 7px solid transparent; border-top: 9px solid var(--soft); border-bottom: 0; }
-  .step.or { margin-bottom: 40px; } .step.or:not(:last-child)::after { content: attr(data-join); bottom: -32px; border: 0; color: var(--soft); font-size: 13px; }
-  .step .who { display: block; color: var(--who); font-size: 13px; font-weight: 700; }
-  .step button { min-height: 32px; font-size: 14px; }
-  #parts { grid-template-columns: 230px minmax(0, 1fr); gap: 0 20px; }
+@media (max-width: 1000px) {
+  #parts { grid-template-columns: 220px minmax(0, 1fr); gap: 0 20px; }
   .cols { grid-template-columns: minmax(0, 1fr); }
+  .station { padding: 12px; } .station b { font-size: 16px; }
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .state { grid-template-columns: 13em minmax(0, 1fr); } .state > * { grid-column: 2; } .state > .chip { grid-column: 1; }
 }
-/* 狭い画面では、説明を下から重ねて出す */
+/* 狭い画面では、橋も流れも縦に並べ、部品は一覧と説明を切り替える */
 @media (max-width: 760px) {
-  header { padding-top: 24px; }
-  #routes { display: grid; } #routes button { border-bottom: 0; border-left: 4px solid transparent; padding-left: 12px; }
+  #repo { flex: 1 0 100%; padding-top: 8px; font-size: 14px; }
+  #tabs { width: 100%; justify-content: space-between; gap: 8px; } #tabs button { min-height: 44px; }
+  #bar { position: static; } #search { max-width: none; flex-basis: 100%; margin: 8px 0; }
+  #bridge { height: 96px; }
+  #main { grid-template-columns: minmax(0, 1fr); }
+  .station { border-top: 0; border-left: 8px solid var(--c); border-radius: 0 8px 8px 0; }
+  .loop { grid-template-columns: minmax(0, 1fr); } .loop .link { min-height: 36px; justify-self: start; }
+  .todo, .state, .moves { grid-template-columns: minmax(0, 1fr); } .state > *, .state > .chip, .state > details { grid-column: 1; }
+  #lanes { display: block; } #lanes > svg, .lane { display: none; }
+  .cell, .cell.many { margin: 0 0 22px; gap: 8px; }
+  .step { border-width: 0 0 0 8px; border-radius: 0 8px 8px 0; background: var(--tint); }
+  .cell:has(+ .cell[data-row])::after { content: ""; position: absolute; left: 22px; bottom: -16px; border: 8px solid transparent; border-top: 10px solid var(--soft); border-bottom: 0; }
+  .cell.same { margin-top: -8px; }
+  .step .who { display: block; color: var(--who); font-size: 13px; font-weight: 700; }
   #parts { display: block; }
-  #side { position: static; max-height: none; } .part { padding-block: 9px; }
+  #index { position: static; max-height: none; } .part { min-height: 44px; }
+  #parts.open #index, #parts:not(.open) #panel { display: none; }
+  #panel { margin: 0 -8px; padding: 16px; } #back { display: inline-block; min-height: 44px; }
   #deps { display: grid; gap: 14px; } #deps svg { display: none; }
-  #panel { position: fixed; inset: auto 0 0; z-index: 1; max-height: 85vh; overflow-y: auto; border-top: 3px solid var(--ink); border-radius: 0; }
-  #panel:not(.open) { display: none; }
-  #close { display: block; float: right; min-height: 44px; padding: 0 14px; border: 2px solid var(--soft); border-radius: 6px; background: var(--ground); }
 }
 </style>
 </head>
 <body>
-<header>
-  <h1>kakehashi-frontend の地図</h1>
-  <p class="lead">人間が作業を依頼すると、GitHub の自動処理と Claude が実装とレビューを進めます。最後に人間が確認してマージします。</p>
-  <p class="lead">部品を直すときは、<a href="#parts">部品のつながり</a>で、どこから呼ばれているかを確認できます。</p>
-</header>
+<div id="bar">
+  <span id="repo"></span>
+  <nav id="tabs" aria-label="画面"></nav>
+  <div id="search">
+    <input id="find" type="search" placeholder="ラベルや部品を探す" aria-label="ラベルや部品を探す" autocomplete="off">
+    <div id="found" hidden></div>
+  </div>
+</div>
 <main>
-  <section id="flow" aria-label="仕事の流れ">
+  <div id="view-home">
+    <div id="hero"><div>
+      <h1>依頼と確認は人間が、その間は自動で</h1>
+      <p>Issue で頼むと、Claude が作り、GitHub が検査し、最後に人間が確かめます。箱を押すと、詳しい流れが出ます。</p>
+      <svg id="bridge" aria-hidden="true"></svg>
+      <div id="main"></div>
+    </div></div>
+    <div class="page">
+      <section>
+        <h2>あなたの番のラベル</h2>
+        <p>Issue か PR にこのラベルが付いていたら、人間がすることがあります。</p>
+        <div id="todo" class="two"></div>
+        <p><button type="button" class="link" id="all-labels">待つラベルと、付く条件も見る</button></p>
+      </section>
+      <section>
+        <h2>途中で動く、ほかの流れ</h2>
+        <ul id="loops" class="rows"></ul>
+      </section>
+    </div>
+  </div>
+  <div id="view-flow" class="page" hidden>
+    <h1>仕事の流れ</h1>
     <div id="routes" role="group" aria-label="見たい流れ"></div>
     <div id="lanes"></div>
-  </section>
-  <section id="parts">
-    <div class="top">
-      <h2>部品のつながり</h2>
-      <p>直したい部品を選ぶと、どこから呼ばれ、何を使っているかが出ます。一覧の数字は、直接の呼び出し元の数です。</p>
+  </div>
+  <div id="view-labels" class="page" hidden>
+    <h1>ラベル</h1>
+    <p>付いているラベルから、次にすることを探せます。人間が付けるのは「Issue_Workflows実行依頼」だけで、ほかは自動で付け外しします。間違えて付けた「Issue_Workflows実行依頼」は、1分以内に外すと、実装が始まりません。PR のラベルのうち、人間が外すのは、取り消した PR の「PR_自動マージ」だけです。自動でマージした PR を取り消すと、自動マージは全体が止まります。取り消した PR から「PR_自動マージ」を外すと、再開します。</p>
+    <div id="labels"></div>
+  </div>
+  <div id="view-parts" hidden>
+    <div id="parts" class="page">
+      <nav id="index" aria-label="部品の一覧"></nav>
+      <section id="panel" aria-label="選んだ部品の説明"></section>
     </div>
-    <div id="side">
-      <input id="find" type="search" placeholder="名前や説明で探す" aria-label="名前や説明で探す">
-      <div id="index"></div>
-    </div>
-    <aside id="panel" aria-live="polite" aria-label="選んだ部品の説明"></aside>
-  </section>
+  </div>
 </main>
 <footer id="made"></footer>
 <script id="data" type="application/json">
@@ -171,99 +265,171 @@ const $ = id => document.getElementById(id), panel = $('panel');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const add = (parent, ...kids) => { parent.append(...kids); return parent; };
 const button = (cls, text, click) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = click; return b; };
+const NS = 'http://www.w3.org/2000/svg';
+const draw = (tag, at) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
 let data;
 try { data = JSON.parse($('data').textContent); } catch { data = null; }
-if (!data) { document.querySelector('.lead').textContent = 'これは地図の元のファイルで、データが入っていません。見る方法は docs/map/README.md にあります。'; document.querySelector('main').hidden = true; }
+if (!data) { $('repo').textContent = 'これは地図の元のファイルで、データが入っていません。見る方法は docs/map/README.md にあります。'; document.querySelector('main').hidden = $('search').hidden = true; }
 else {
-  const byId = new Map(data.nodes.map(n => [n.id, n]));
+  const byId = new Map(data.nodes.map(n => [n.id, n])), byLabel = new Map(data.labels.map(l => [l.name, l]));
   // 名前の区切り（- _ . /）と、大文字の前で折り返せるようにする
   const soft = s => s.replace(/([-_.\/])/g, '$1\u200b').replace(/([a-z])([A-Z])/g, '$1\u200b$2');
-
-  // 1. 仕事の流れ。担当ごとの段に、順番に左から置く
+  const go = hash => { location.hash = hash; };
+  const openPart = id => go('#/parts/' + encodeURIComponent(id)), openLabel = name => go('#/labels/' + encodeURIComponent(name));
+  const openRoute = i => go('#/flow/' + (i + 1));
   const lanes = { human: '人間', auto: 'GitHub の自動処理', claude: 'Claude' }, names = Object.keys(lanes);
+  const chip = name => { const l = byLabel.get(name); if (!l) return el('span', '', name); const b = button('chip', soft(name), () => openLabel(name)); b.style.setProperty('--dot', l.color); return b; };
+  const name = data.repo.split('/')[1];
+  document.title = `${name} の地図`; $('repo').textContent = `${name} の地図`;
+
+  // 1. 全体。橋の絵は、下に並ぶ箱の真ん中に、担当の印を置く
+  const goRoute = title => openRoute(data.routes.findIndex(r => r.title === title));
+  data.overview.main.forEach(s => { const b = button('station ' + s.who, null, () => goRoute(s.route)); add($('main'), add(b, el('small', '', lanes[s.who]), el('b', '', s.name), el('span', '', s.text))); });
+  data.overview.loops.forEach(s => add($('loops'), add(el('li', 'loop ' + s.who), el('b', 'dot', s.name), el('span', '', s.text), button('link', '流れを見る', () => goRoute(s.route)))));
+  function drawBridge() {
+    const svg = $('bridge'), W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const main = data.overview.main, n = main.length, small = H < 120, deck = H - (small ? 26 : 34), red = '#e8472a', dark = '#a92d17';
+    const x = i => small ? W * (i + .5) / n : (W + 14) / n * (i + .5) - 7;
+    // 橋は、最初の人間の箱から、次の人間の箱まで架ける
+    const last = main.findIndex((s, i) => i && s.who === 'human'), a = x(0), b = x(last > 0 ? last : n - 1), top = small ? 8 : 14;
+    const arch = t => { const u = 1 - t; return [a + (b - a) * t, deck - 4 * (deck - top) * t * u]; };
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.replaceChildren(
+      draw('path', { d: `M0 ${deck + 12}H${W}V${H}H0Z`, fill: '#22366d' }),
+      draw('path', { d: `M0 ${deck}H${a + 40}L${a + 62} ${H}H0Z M${W} ${deck}H${b - 40}L${b - 62} ${H}H${W}Z`, fill: '#35508f' }),
+      ...Array.from({ length: 23 }, (_, i) => { const [px, py] = arch((i + 1) / 24); return draw('path', { d: `M${px} ${py}V${deck}`, stroke: dark, 'stroke-width': small ? 1.5 : 2.5 }); }),
+      draw('path', { d: `M${a} ${deck}Q${(a + b) / 2} ${2 * top - deck} ${b} ${deck}`, fill: 'none', stroke: red, 'stroke-width': small ? 6 : 11, 'stroke-linecap': 'round' }),
+      draw('path', { d: `M${a - 30} ${deck}H${b + 30}`, stroke: red, 'stroke-width': small ? 5 : 9 }),
+      draw('path', { d: `M${a - 30} ${deck + (small ? 4 : 7)}H${b + 30}`, stroke: dark, 'stroke-width': small ? 3 : 5 }),
+      ...main.map((s, i) => {
+        const g = draw('g', { transform: `translate(${x(i)} ${deck - (small ? 2 : 4)}) scale(${small ? .6 : 1})` });
+        if (s.who === 'human') g.append(draw('path', { d: 'M-17 0V-14A17 17 0 0 1 17 -14V0Z', fill: '#fff' }), draw('circle', { cx: 0, cy: -44, r: 12, fill: '#fff' }));
+        else if (s.who === 'claude') g.append(draw('rect', { x: -21, y: -42, width: 42, height: 36, rx: 9, fill: '#a9beff' }), draw('path', { d: 'M-9 -29V-20M9 -29V-20', stroke: '#14224a', 'stroke-width': 5, 'stroke-linecap': 'round' }), draw('path', { d: 'M-12 -6V0M12 -6V0M0 -42V-50', stroke: '#a9beff', 'stroke-width': 5, 'stroke-linecap': 'round' }));
+        else g.append(draw('rect', { x: -21, y: -48, width: 42, height: 48, rx: 4, fill: '#dfe5f0' }), draw('path', { d: 'M-12 -34L-8 -30L-1 -38M-12 -16L-8 -12L-1 -20M5 -33H13M5 -15H13', fill: 'none', stroke: '#14224a', 'stroke-width': 3.5 }));
+        return g;
+      }));
+  }
+  const kinds = { Issue: 'Issue', PR: 'PR' };
+  $('todo').replaceChildren(...Object.keys(kinds).map(k => add(el('div'), el('h3', '', kinds[k]), add(el('ul', 'rows'), ...data.labels.filter(l => l.kind === k && l.turn === 'human').map(l => add(el('li', 'todo'), chip(l.name), el('span', '', l.next)))))));
+  $('all-labels').onclick = () => go('#/labels');
+
+  // 2. 仕事の流れ。担当ごとの列に、上から順に置く
   const laneOf = s => s.lane || (byId.get(s.at).group === '人間' ? 'human' : byId.get(s.at).region === 'claude' ? 'claude' : 'auto');
-  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('aria-hidden', 'true');
+  let wires = [];
   function showRoute(r) {
     [...$('routes').children].forEach((b, i) => b.setAttribute('aria-pressed', data.routes[i] === r));
-    const steps = el('ol'); steps.id = 'steps';
-    // 同じ列に置く手順。parallel は、どちらからでも次の手順に進む。branch は、同じきっかけで動くだけで、次の手順には進まない
-    const placed = [], join = s => s?.parallel ? 'または' : s?.branch ? 'ほかに' : '';
-    r.steps.forEach(s => {
-      const lane = laneOf(s), col = join(s) ? placed.at(-1).col : (placed.at(-1)?.col || 1) + 1;
-      placed.push({ s, lane, col, order: placed.filter(p => p.col === col && p.lane === lane).length });
+    // 同じ段に置く手順。parallel は、どちらからでも次の手順に進む。branch は、同じきっかけで動くだけで、次の手順には進まない
+    const rows = [];
+    r.steps.forEach(s => { if (s.parallel || s.branch) rows.at(-1).push(s); else rows.push([s]); });
+    const steps = el('ol'); steps.id = 'steps'; wires = [];
+    let before = [];
+    const shown = names.filter(n => r.steps.some(s => laneOf(s) === n));
+    rows.forEach((row, i) => {
+      const now = [], used = shown.filter(n => row.some(s => laneOf(s) === n));
+      // 先に進む手順がある列を、先に読み上げる
+      used.sort((p, q) => row.findIndex(s => laneOf(s) === p) - row.findIndex(s => laneOf(s) === q));
+      used.forEach((lane, k) => {
+        const mine = row.filter(s => laneOf(s) === lane), cell = el('li', `cell ${lane}${mine.length > 1 ? ' many' : ''}${k ? ' same' : ''}`);
+        cell.style.gridArea = `${i + 2} / ${shown.indexOf(lane) + 1}`; if (!k) cell.dataset.row = '';
+        mine.forEach(s => {
+          const box = el('div', 'step'), note = s.parallel ? 'または' : s.branch ? '同じきっかけで動く' : '';
+          add(box, el('span', 'who', lanes[lane]), ...(note ? [el('em', '', note)] : []), el('div', '', s.text));
+          if (s.labels) add(box, add(el('div', 'chips'), ...s.labels.map(chip)));
+          if (s.at !== 'owner') add(box, button('link', soft(byId.get(s.at).label), () => openPart(s.at)));
+          add(cell, box); now.push({ box, end: !!s.branch, many: mine.length > 1 });
+        });
+        add(steps, cell);
+      });
+      before.filter(p => !p.end).forEach(p => now.forEach(q => wires.push([p.box, q.box, q.many])));
+      before = now;
     });
-    const col = placed.at(-1).col, stack = p => placed.filter(q => q.col === p.col && q.lane === p.lane).length;
-    // 段の高さは、縦に並ぶ手順が一番多い列に合わせる
-    const rows = names.map(n => Math.max(1, ...placed.filter(p => p.lane === n).map(p => p.order + 1)));
-    const top = names.map((n, i) => 1 + rows.slice(0, i).reduce((a, b) => a + b, 0));
-    placed.forEach((p, i) => {
-      const { s, lane } = p, k = names.indexOf(lane), many = stack(p) > 1;
-      // 縦に並べる画面では、branch の後に矢印を出さず、次の手順がどの手順の続きかを文字で出す
-      const from = placed.filter(q => q.col === p.col && !q.s.branch).map(q => byId.get(q.s.at).label).join(' か ');
-      const next = join(placed[i + 1]?.s) || (s.branch && placed[i + 1] ? `「${from}」の次に` : '');
-      const li = el('li', 'step ' + lane + (next ? ' or' : '') + (many ? ' stack' : ''));
-      li.dataset.join = next; if (s.branch) li.dataset.end = '';
-      li.style.gridArea = `${top[k] + p.order} / ${p.col} / span ${many ? 1 : rows[k]} / span 1`;
-      add(steps, add(li, el('span', 'who', lanes[lane]), el('div', '', s.text), button('', soft(byId.get(s.at).label), () => select(s.at, true))));
-    });
-    $('lanes').style.setProperty('--n', col - 1);
-    $('lanes').replaceChildren(...names.map((n, i) => { const d = add(el('div', 'lane ' + n), el('span', '', lanes[n])); d.style.gridRow = `${top[i]} / span ${rows[i]}`; return d; }), svg, steps);
-    draw();
+    const svg = draw('svg', { 'aria-hidden': 'true' });
+    $('lanes').style.setProperty('--rows', rows.length + 1); $('lanes').style.setProperty('--used', shown.length);
+    $('lanes').replaceChildren(...shown.map((n, i) => { const d = add(el('div', 'lane ' + n), el('h2', '', lanes[n])); d.style.gridColumn = i + 1; return d; }), svg, steps);
+    const head = el('div'); head.style.cssText = 'grid-area:1/1;height:48px'; $('lanes').append(head);
+    drawFlow();
   }
-  // 横に並んでいればまっすぐ、違う段なら次の列の真上か真下まで進んでから曲がる。縦に並ぶ手順には、列のすき間を通って左から入る
-  function draw() {
-    const base = $('lanes').getBoundingClientRect();
-    const box = [...document.querySelectorAll('.step')].map(e => { const r = e.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top, lane: e.classList[1], stack: e.classList.contains('stack'), end: 'end' in e.dataset, col: +e.style.gridColumnStart }; });
+  // 下から出て、段のすき間を横に進み、次の手順に上から入る。縦に並ぶ手順には、左から入る
+  function drawFlow() {
+    const svg = $('lanes').querySelector('svg'); if (!svg || !svg.clientWidth) return;
+    const base = $('lanes').getBoundingClientRect(), place = e => { const r = e.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top }; };
     svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--ink)"/></marker></defs>';
-    box.filter(p => !p.end).flatMap(p => box.filter(q => q.col === p.col + 1).map(q => [p, q])).forEach(([p, q]) => {
-      const path = document.createElementNS(NS, 'path'), dir = q.y > p.y ? 1 : -1, c = 16, x = q.l - 14, e = 5;
-      path.setAttribute('d', Math.abs(p.y - q.y) < 2 * e && p.lane === q.lane ? `M${p.r} ${p.y}H${q.l - 1}`
-        : q.stack || p.lane === q.lane ? `M${p.r} ${p.y}H${x - e}Q${x} ${p.y} ${x} ${p.y + e * dir}V${q.y - e * dir}Q${x} ${q.y} ${x + e} ${q.y}H${q.l - 1}` : `M${p.r} ${p.y}H${q.x - c}Q${q.x} ${p.y} ${q.x} ${p.y + c * dir}V${dir > 0 ? q.t - 1 : q.b + 1}`);
-      path.setAttribute('style', 'fill:none;stroke:var(--ink);stroke-width:2.5'); path.setAttribute('marker-end', 'url(#tip)'); svg.append(path);
+    const gap = new Map(); // 出る段ごとに、横に進む高さをそろえる
+    wires.forEach(([a]) => { const c = a.closest('.cell'), row = c.style.gridRowStart; gap.set(row, Math.max(gap.get(row) || 0, ...[...$('steps').children].filter(e => e.style.gridRowStart === row).map(e => e.getBoundingClientRect().bottom - base.top))); });
+    wires.forEach(([a, b, many]) => {
+      const p = place(a), q = place(b), y = gap.get(a.closest('.cell').style.gridRowStart) + 20, to = many ? q.l - 22 : q.x;
+      // 縦に並ぶ手順の途中から出るときは、下の箱と重ならないように、右のすき間を通る
+      const side = a.nextElementSibling, x = side ? p.r + 14 : p.x, d = Math.sign(to - x), c = Math.min(12, Math.abs(to - x) / 2);
+      const turn = d ? `V${y - c}Q${x} ${y} ${x + c * d} ${y}H${to - c * d}Q${to} ${y} ${to} ${y + c}` : '';
+      svg.append(draw('path', { d: `${side ? `M${p.r} ${p.y}H${x - 10}Q${x} ${p.y} ${x} ${p.y + 10}` : `M${x} ${p.b}`}${turn}${many ? `V${q.y - 10}Q${to} ${q.y} ${to + 10} ${q.y}H${q.l - 1}` : `V${q.t - 1}`}`, style: 'fill:none;stroke:var(--ink);stroke-width:2.5', 'marker-end': 'url(#tip)' }));
     });
   }
-  data.routes.forEach(r => add($('routes'), button('', r.title, () => showRoute(r))));
-  if (data.routes.length) { showRoute(data.routes[0]); const ro = new ResizeObserver(draw); ro.observe($('lanes')); } else $('flow').hidden = true;
+  data.routes.forEach((r, i) => add($('routes'), button('', r.title, () => openRoute(i))));
 
-  // 2. 部品の一覧。決まった並びにない区画の中のグループも、後ろに並べる
+  // 3. ラベル。誰の番かで分ける
+  const turns = { human: 'あなたの番', wait: '待つ', done: '終わり', '': '種類を示すだけ' }, rowOf = new Map();
+  const moves = (title, list) => list.length ? add(el('div'), el('h4', '', title), add(el('ul'), ...list.map(m => add(el('li'), ...(m.name ? [chip(m.name), '　'] : []), el('span', 'note', m.why))))) : '';
+  $('labels').replaceChildren(...['Issue', 'PR', ''].map(k => {
+    const mine = data.labels.filter(l => l.kind === k); if (!mine.length) return '';
+    return add(el('section'), el('h2', '', k ? `${k} のラベル` : 'Dependabot が付けるラベル'), ...Object.keys(turns).map(t => {
+      const some = mine.filter(l => l.turn === t); if (!some.length) return '';
+      return add(el('div', 'group'), k ? el('h3', '', turns[t]) : '', add(el('ul', 'rows'), ...some.map(l => {
+        const li = add(el('li', 'state'), chip(l.name), ...(l.next && l.next !== 'なし' ? [el('div', 'next', l.next), el('div', 'meaning', l.meaning)] : [el('div', 'meaning', l.meaning)]));
+        rowOf.set(l.name, li);
+        if (l.before.length + l.after.length + l.parts.length) {
+          const more = add(el('details'), el('summary', '', '前後の状態と、名前が書かれている部品'), add(el('div', 'moves'), moves('このラベルになるとき', l.before), moves('この後に進む先', l.after)));
+          if (l.parts.length) add(more, add(el('p'), el('span', 'note', 'このラベルの名前が書かれている部品: '), ...l.parts.flatMap((id, i) => [i ? '、' : '', button('link', byId.get(id).label, () => openPart(id))])));
+          add(li, more);
+        }
+        return li;
+      })));
+    }));
+  }));
+  function showLabel(id) {
+    rowOf.forEach((li, key) => li.classList.toggle('me', key === id));
+    const li = rowOf.get(id); if (!li) return scrollTo(0, 0);
+    const more = li.querySelector('details'); if (more) more.open = true;
+    li.scrollIntoView({ block: 'center' });
+  }
+
+  // 4. 部品の一覧。決まった並びにない区画の中のグループも、後ろに並べる
   const regions = {
-    app: 'アプリケーション', 'wf-ai': 'Claude が動くワークフロー', github: 'GitHub の設定とイベント', 'wf-check': 'PR を検査するワークフロー',
-    'wf-state': '状態の更新・通知・記録のワークフロー', scripts: 'ワークフローが呼ぶスクリプト', claude: 'Claude Code の設定', env: '開発環境', docs: '文書'
+    'wf-ai': ['Claude が動くワークフロー', '実装、レビュー、指摘と競合の対応、毎日の改善'], 'wf-check': ['PR を検査するワークフロー', 'ビルドとテスト、マージ前の人間の作業'],
+    'wf-state': ['状態の更新・通知・記録のワークフロー', 'ラベル、自動マージ、失敗の知らせ、この地図'], scripts: ['ワークフローが呼ぶスクリプト', 'ワークフローの処理の中身。フォルダごと'],
+    claude: ['Claude Code の設定', 'ルール、スキル、投稿の前の確認'], github: ['GitHub の設定とイベント', 'きっかけ、保護、鍵、ひな形'],
+    app: ['アプリケーション', '本体、テスト、ビルド'], env: ['開発環境', 'コンテナ、ツールの版、Git のフック'], docs: ['文書', '仕組みの説明、手順、ルール']
   };
   const groups = { github: ['人間', 'イベント', '保護と検査', '鍵・変数・bot', 'テンプレートと定義'], claude: ['実行場所', 'ルールと設定', 'スキル・hook など'],
     app: ['設計', ...data.layers, 'アプリ本体', 'テスト', 'ビルド'] };
   const parts = new Map(); let current = null;
-  function list(nodes, detail) {
-    return add(el('ul'), ...nodes.map(n => {
-      const b = button('part', soft(n.label), () => select(n.id, true));
-      const callers = into(n.id).length; if (callers) add(b, el('i', '', callers));
-      if (detail && n.summary) add(b, el('small', '', n.summary.length > 70 ? n.summary.slice(0, 70) + '…' : n.summary));
-      parts.set(n.id, b); return add(el('li'), b);
-    }));
-  }
-  function showIndex(q) {
-    parts.clear();
-    const hit = n => !q || [n.label, n.path, n.summary, n.name].some(t => t && t.toLowerCase().includes(q));
-    const found = Object.keys(regions).flatMap(r => {
-      const nodes = data.nodes.filter(n => n.region === r && hit(n)); if (!nodes.length) return [];
-      const box = add(el('section', 'region'), el('h3', '', regions[r]));
-      for (const g of new Set([...(groups[r] || []), ...nodes.map(n => n.group)])) {
-        const some = nodes.filter(n => n.group === g); if (!some.length) continue;
-        if (g) add(box, el('h4', '', g)); add(box, list(some, q));
-      }
-      return [box];
-    });
-    $('index').replaceChildren(...(found.length ? found : [el('p', '', `「${q}」に合う部品はありません。別の言葉で探してください。`)]));
-    paint();
-  }
+  const groupOf = n => n.group || n.folder || (n.region === 'docs' && n.path ? n.path.split('/').slice(0, -1).join('/') || 'リポジトリの一番上' : '');
+  $('index').replaceChildren(...Object.keys(regions).flatMap(r => {
+    const nodes = data.nodes.filter(n => n.region === r); if (!nodes.length) return [];
+    const box = add(el('details'), add(el('summary', '', regions[r][0] + ' '), el('i', '', nodes.length))); box.dataset.region = r;
+    for (const g of new Set([...(groups[r] || []), ...nodes.map(groupOf)])) {
+      const some = nodes.filter(n => groupOf(n) === g); if (!some.length) continue;
+      if (g) add(box, el('h4', '', g));
+      add(box, add(el('ul'), ...some.map(n => { const b = button('part', soft(n.label), () => openPart(n.id)); parts.set(n.id, b); return add(el('li'), b); })));
+    }
+    return [box];
+  }));
   const near = id => new Set(data.edges.flatMap(e => e.from === id ? [e.to] : e.to === id ? [e.from] : []));
   function paint() {
     const n = near(current);
-    parts.forEach((b, id) => { b.classList.toggle('me', id === current); b.classList.toggle('near', id !== current && n.has(id)); b.setAttribute('aria-pressed', id === current); });
+    parts.forEach((b, id) => { b.classList.toggle('me', id === current); b.classList.toggle('near', id !== current && n.has(id)); if (id === current) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    const b = parts.get(current); if (!b) return;
+    b.closest('details').open = true;
+    const box = $('index'), r = b.getBoundingClientRect(), v = box.getBoundingClientRect();
+    if (r.top < v.top || r.bottom > v.bottom) box.scrollTop += r.top - v.top - v.height / 3;
+  }
+  function showRegions() {
+    current = null; paint(); $('parts').classList.remove('open');
+    const title = el('h1', '', '部品のつながり');
+    panel.replaceChildren(title, el('p', '', '部品を直す前に、どこから呼ばれ、何を使っているかを確かめられます。名前が分かっていれば、右上の検索が早道です。'),
+      add(el('div', 'regions'), ...Object.keys(regions).flatMap(r => { const n = data.nodes.filter(x => x.region === r).length; return n ? [add(button('', null, () => { const d = document.querySelector(`#index [data-region="${r}"]`); d.open = true; d.scrollIntoView({ block: 'nearest' }); d.querySelector('summary').focus(); }), el('b', '', `${regions[r][0]}（${n}）`), el('span', '', regions[r][1]))] : []; })));
   }
 
-  // 3. 選んだ部品の説明。行番号はこの地図を作った版のものなので、リンクもその版を指す
+  // 5. 選んだ部品の説明。行番号はこの地図を作った版のものなので、リンクもその版を指す
   const link = (text, url) => { const a = el('a', '', text); a.href = `https://github.com/${data.repo}/blob/${url}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
   const file = (path, text) => link(text || path, `main/${path}`);
   const line = r => link(`${r.path.split('/').slice(r.path.endsWith('README.md') ? -2 : -1).join('/')} の ${r.line}行目`, `${data.commit}/${r.path}${r.path.endsWith('.md') ? '?plain=1' : ''}#L${r.line}`);
@@ -274,7 +440,7 @@ else {
   // from のファイルの中で、to の名前が書かれている行
   const places = (from, to) => (byId.get(to).refs || []).filter(r => r.kind === 'code' && r.path === byId.get(from).path);
   const uses = (title, edges, end, note) => {
-    const s = section(title, edges.map(e => add(el('li'), button('', byId.get(e[end]).label, () => select(e[end], true)), el('span', '', e.label), ...places(e.from, e.to).map(quote))), note);
+    const s = section(title, edges.map(e => add(el('li'), button('', byId.get(e[end]).label, () => openPart(e[end])), el('span', '', e.label), ...places(e.from, e.to).map(quote))), note);
     s.at(-1)?.classList.add('uses'); return s;
   };
 
@@ -310,7 +476,7 @@ else {
     columns.forEach((c, i) => {
       const col = el('div');
       for (const key of c.keys) {
-        const real = key.replace(/^start /, ''), b = button('box' + (key === id ? ' me' : wires.some(w => w.a === key && w.b === id || w.a === id && w.b === key) ? ' near' : ''), soft(byId.get(real).label), () => select(real, true));
+        const real = key.replace(/^start /, ''), b = button('box' + (key === id ? ' me' : wires.some(w => w.a === key && w.b === id || w.a === id && w.b === key) ? ' near' : ''), soft(byId.get(real).label), () => openPart(real));
         const labels = [...new Set(wires.filter(w => (i < middle ? w.a : w.b) === key).flatMap(w => (w.label || '').split('、')))].filter(l => l && l !== '使う');
         if (i !== middle && labels.length) add(b, el('small', '', labels.join('、')));
         const look = on => { box.classList.toggle('look', on); wires.forEach(w => w.path?.classList.toggle('on', on && (w.a === key || w.b === key))); };
@@ -332,12 +498,18 @@ else {
     return box;
   }
   function describe(n) {
-    const title = el('h2', '', n.label); title.tabIndex = -1;
-    panel.replaceChildren(button('', '閉じる', () => panel.classList.remove('open')), title); panel.firstChild.id = 'close'; panel.scrollTop = 0;
+    const title = el('h1', '', n.label); title.tabIndex = -1;
+    const back = button('link', '← 部品の一覧', () => go('#/parts')); back.id = 'back';
+    panel.replaceChildren(back, title);
     if (n.path || n.doc) add(panel, add(el('p', 'path'), file(n.path || n.doc)));
     add(panel, el('p', '', n.summary || '説明がまだありません。ファイルの先頭にコメントを書くと、ここに出ます。'));
+    if (n.guides?.length) add(panel, add(el('p'), '詳しい説明: ', ...n.guides.flatMap((id, i) => [i ? '、' : '', button('link', byId.get(id).label, () => openPart(id))])));
+    if (n.explains?.length) add(panel, add(el('p'), '説明しているワークフロー: ', ...n.explains.flatMap((id, i) => [i ? '、' : '', button('link', byId.get(id).label, () => openPart(id))])));
+    const shown = data.routes.flatMap((r, i) => r.steps.some(s => s.at === n.id) ? [[r, i]] : []);
+    if (shown.length) add(panel, add(el('p'), '出てくる流れ: ', ...shown.flatMap(([r, i], k) => [k ? '、' : '', button('link', r.title, () => openRoute(i))])));
+    if (n.labels?.length) add(panel, add(el('div', 'chips'), el('span', 'note', '名前が書かれているラベル'), ...n.labels.map(chip)));
     const callers = into(n.id), route = trace(n.id);
-    if (n.region === 'scripts' || n.region === 'claude' || n.region === 'env' || n.region === 'docs')
+    if (n.region === 'scripts' || n.region === 'claude' || n.region === 'env')
       add(panel, el('p', 'impact', callers.length ? `直接の呼び出し元は ${callers.length}か所です。${route.flows.length ? `さかのぼると、ワークフロー ${route.flows.length}本で使われています。` : ''}` : '呼び出し元は見つかっていません。'));
     if (route.wires.length) add(panel, el('p', 'note', '太い枠は、選んだ部品と直接つながっているものです。箱を選ぶと、その部品に移ります。'), graph(n.id, route));
 
@@ -361,30 +533,48 @@ else {
     add(right, ...section('関係する設計判断', (n.adrs || []).map(a => add(el('li'), file(a.path, a.title)))));
     add(panel, add(el('div', 'cols'), left, right)); redraw();
   }
-  function select(id, open) {
-    const inside = panel.contains(document.activeElement);
-    current = id; redraw = () => {};
-    if (open) panel.classList.add('open');
-    describe(byId.get(id)); paint();
-    if (!open) return;
-    // 選んだ部品を URL に残し、ブラウザの「戻る」で前の部品に戻れるようにする
-    if (decodeURIComponent(location.hash.slice(1)) !== id) history.pushState(null, '', '#' + encodeURIComponent(id));
-    if (inside) panel.querySelector('h2').focus({ preventScroll: true });
-    const top = panel.getBoundingClientRect().top;
-    if (getComputedStyle(panel).position !== 'fixed' && (top < 0 || top > innerHeight * .4))
-      panel.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  function showPart(id) {
+    const inside = panel.contains(document.activeElement) || document.activeElement === document.body;
+    current = id; redraw = () => {}; $('parts').classList.add('open');
+    describe(byId.get(id)); paint(); scrollTo(0, 0);
+    if (inside) panel.querySelector('h1').focus({ preventScroll: true });
   }
-  const fromUrl = () => { try { const id = decodeURIComponent(location.hash.slice(1)); return byId.has(id) ? id : null; } catch { return null; } };
-  const first = '.github/scripts/ai-implement/set-status.sh', initial = byId.has(first) ? first : data.nodes[0].id;
-  // URL に部品の名前がない履歴に戻ったときは、開いたときと同じ表示にする
-  addEventListener('popstate', () => { const id = fromUrl(); if (id) select(id, true); else { select(initial); panel.classList.remove('open'); } });
-  // 履歴を増やすと、「戻る」で前の部品に戻るまでの回数が増えるので、画面を動かすだけにする
-  document.querySelector('a[href="#parts"]').addEventListener('click', e => { e.preventDefault(); $('parts').scrollIntoView(); });
-  $('find').addEventListener('input', e => showIndex(e.target.value.trim().toLowerCase()));
-  addEventListener('keydown', e => { if (e.key === 'Escape') panel.classList.remove('open'); });
-  showIndex('');
-  if (fromUrl()) select(fromUrl(), true); else select(initial);
-  new ResizeObserver(() => redraw()).observe(panel);
+
+  // 6. 検索。ラベル、流れ、部品をまとめて探す
+  function search() {
+    const q = $('find').value.trim().toLowerCase(), box = $('found'); box.hidden = !q; if (!q) return;
+    const hit = (...t) => t.some(s => s && s.toLowerCase().includes(q));
+    const item = (text, note, open) => add(button('', soft(text), () => { box.hidden = true; $('find').value = ''; open(); }), el('small', '', note && note.length > 60 ? note.slice(0, 60) + '…' : note));
+    // 名前に含むものを、説明だけに含むものより先に出す
+    const nodes = data.nodes.filter(n => hit(n.label, n.path, n.name, n.summary)).sort((a, b) => hit(b.label) - hit(a.label));
+    const sets = [['ラベル', data.labels.filter(l => hit(l.name, l.meaning)).map(l => item(l.name, l.meaning, () => openLabel(l.name)))],
+      ['仕事の流れ', data.routes.flatMap((r, i) => hit(r.title, ...r.steps.map(s => s.text)) ? [item(r.title, r.steps.find(s => hit(s.text))?.text || '', () => openRoute(i))] : [])],
+      [`部品${nodes.length > 20 ? `（${nodes.length}件のうち20件）` : ''}`, nodes.slice(0, 20).map(n => item(n.label, n.summary, () => openPart(n.id)))]].filter(s => s[1].length);
+    box.replaceChildren(...(sets.length ? sets.flatMap(([t, items]) => [el('h3', '', t), ...items]) : [el('p', '', `「${$('find').value.trim()}」に合うものはありません。別の言葉で探してください。`)]));
+  }
+  $('find').addEventListener('input', search); $('find').addEventListener('focus', search);
+  // 日本語入力の変換を確定する Enter では開かない。Safari では isComposing が false になるので、keyCode の 229 でも見分ける
+  $('find').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) $('found').querySelector('button')?.click(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('found').hidden = true; });
+  addEventListener('pointerdown', e => { if (!$('search').contains(e.target)) $('found').hidden = true; });
+  $('search').addEventListener('focusout', e => { if (e.relatedTarget && !$('search').contains(e.relatedTarget)) $('found').hidden = true; });
+
+  // 7. 画面の切り替え。URL の # の後ろで決めるので、「戻る」で前の画面に戻り、リンクも共有できる
+  const views = { home: ['全体', '#/'], flow: ['仕事の流れ', '#/flow/1'], labels: ['ラベル', '#/labels'], parts: ['部品', '#/parts'] };
+  for (const v in views) { const b = button('', views[v][0], () => go(views[v][1])); b.dataset.view = v; add($('tabs'), b); }
+  function show() {
+    let hash; try { hash = decodeURIComponent(location.hash.slice(1)); } catch { hash = ''; }
+    // 前の版の地図のリンク（# の後ろが部品の名前だけ）も開けるようにする
+    if (byId.has(hash)) hash = '/parts/' + hash;
+    const [, view = '', id = ''] = hash.match(/^\/(\w*)\/?(.*)$/s) || [], v = view in views ? view : 'home';
+    for (const k in views) $('view-' + k).hidden = k !== v;
+    $('tabs').querySelectorAll('button').forEach(b => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    if (v === 'home') drawBridge();
+    if (v === 'flow' && data.routes.length) showRoute(data.routes[id - 1] || data.routes[0]);
+    if (v === 'labels') showLabel(id); else if (v === 'parts' && byId.has(id)) showPart(id); else { if (v === 'parts') showRegions(); scrollTo(0, 0); }
+  }
+  addEventListener('hashchange', show); show();
+  const ro = new ResizeObserver(() => { drawBridge(); drawFlow(); redraw(); }); [$('bridge'), $('lanes'), panel].forEach(e => ro.observe(e));
   $('made').textContent = `${data.date} の main（${data.commit.slice(0, 7)}）から自動で作りました。`;
 }
 }
